@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CloudSky: real-time 3D volumetric weather, driven by live data</title>
+<meta name="description" content="A living 3D volumetric sky for iPhone, iPad and Web. Powered by Metal and WebGL 2 clouds, Met Office UKV 2km forecasts, EUMETSAT Meteosat IR satellite, and 60fps fluid rainfall radar.">
+<meta name="theme-color" content="#06101c">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CloudSky — real-time 3D volumetric weather">
+<meta property="og:description" content="Step outside without leaving the glass. Real-time 3D volumetric clouds, live rain curtains, accurate sun and moon phases, and 60fps fluid rainfall radar.">
+<meta property="og:image" content="media/web-radar.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{
+  --bg:#06101c;
+  --bg2:#0c1c30;
+  --ink:#eef6fc;
+  --soft:rgba(222,238,250,.76);
+  --faint:rgba(206,226,244,.50);
+  --line:rgba(164,212,248,.14);
+  --card:rgba(14,32,52,.62);
+  --accent:#7cc4ff;
+  --accent2:#3b82f6;
+  --warm:#ffbe73;
+  --deep:#030912;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.58 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1140px;margin:0 auto;padding:0 24px;padding-left:max(24px,env(safe-area-inset-left));padding-right:max(24px,env(safe-area-inset-right))}
+nav{position:sticky;top:0;z-index:10;background:rgba(6,16,28,.82);backdrop-filter:saturate(1.5) blur(16px);-webkit-backdrop-filter:saturate(1.5) blur(16px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:22px;height:58px}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:800;text-decoration:none;letter-spacing:-.015em}
+nav .brand .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(145deg,#2563eb,#7cc4ff);display:inline-flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 4px 12px rgba(59,130,246,.4)}
+nav .brand span{color:var(--accent)}
+nav .links{margin-left:auto;display:flex;gap:22px;font-size:15px;font-weight:600}
+nav .links a{text-decoration:none;color:var(--soft)}
+nav .links a:hover{color:var(--ink)}
+
+.hero{
+  padding:74px 0 48px;text-align:center;
+  background:radial-gradient(ellipse 80% 55% at 50% 0%, rgba(59,130,246,.24), rgba(6,16,28,0) 70%);
+}
+.hero-icon{
+  width:116px;height:116px;margin:0 auto;border-radius:28px;
+  background:linear-gradient(160deg,#1d4ed8 0%,#0f294a 55%,#071426 100%);
+  display:flex;align-items:center;justify-content:center;font-size:56px;
+  box-shadow:0 22px 52px rgba(0,0,0,.55), 0 0 0 1px rgba(164,212,248,.24);
+}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:9px;margin:22px auto 0;
+  font-size:11.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--accent);border:1px solid rgba(124,196,255,.32);background:rgba(14,36,58,.62);
+  padding:6px 14px;border-radius:999px;
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.28}}
+.hero h1{font-size:clamp(44px,7vw,84px);line-height:1.02;letter-spacing:-.035em;margin:18px 0 14px;font-weight:900}
+.hero h1 span{color:var(--accent)}
+.hero p.lead{font-size:clamp(18px,2.2vw,22px);color:var(--soft);max-width:740px;margin:0 auto;font-weight:400}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:30px 0 10px}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:14px;font-weight:700;text-decoration:none;font-size:16px;min-height:54px;transition:transform .15s, border-color .18s, background .18s}
+.btn:hover{transform:translateY(-1px)}
+.btn.store{background:#fff;color:#06101c;box-shadow:0 10px 28px rgba(0,0,0,.35)}
+.btn.store small{display:block;font-size:11px;font-weight:600;opacity:.68;line-height:1;text-align:left}
+.btn.store b{display:block;font-size:18px;line-height:1.15;text-align:left}
+.btn.ghost{border:1px solid rgba(164,212,248,.34);background:rgba(14,36,58,.60);color:#fff}
+.btn.ghost:hover{border-color:var(--accent);background:rgba(20,48,78,.82)}
+.platforms{color:var(--faint);font-size:13px;font-weight:600;letter-spacing:.10em;text-transform:uppercase;margin-top:14px}
+
+.stage{
+  margin:38px auto 0;max-width:1060px;border-radius:22px;overflow:hidden;
+  box-shadow:0 32px 80px rgba(0,0,0,.58), 0 0 0 1px rgba(164,212,248,.22);
+  background:#030912;aspect-ratio:16/9.6;position:relative;
+}
+.stage img{width:100%;height:100%;display:block;object-fit:cover}
+.stage .stage-bar{
+  position:absolute;bottom:16px;right:16px;display:flex;gap:10px;
+}
+.stage .launch-pill{
+  padding:10px 18px;border-radius:999px;background:rgba(6,16,28,.82);
+  border:1px solid rgba(124,196,255,.45);color:#fff;font-weight:700;font-size:14px;
+  text-decoration:none;backdrop-filter:blur(12px);
+}
+.stage .launch-pill:hover{background:var(--accent);color:#06101c}
+
+section{padding:84px 0}
+h2{font-size:clamp(32px,4.4vw,48px);letter-spacing:-.028em;line-height:1.08;margin:0 0 14px;font-weight:850}
+h2 em{font-style:normal;color:var(--accent)}
+.kick{color:var(--accent);font-weight:800;letter-spacing:.2em;font-size:12.5px;text-transform:uppercase;margin-bottom:12px}
+.sub{color:var(--soft);font-size:19px;max-width:740px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:40px}
+.f{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px}
+.f .e{font-size:28px}
+.f h3{margin:10px 0 6px;font-size:19px;font-weight:700;letter-spacing:-.01em}
+.f p{margin:0;color:var(--soft);font-size:15.5px}
+
+.shots{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;padding:34px 24px 22px;margin:0 -24px;scrollbar-width:thin}
+.shots figure{margin:0;flex:none;scroll-snap-align:center;text-align:center}
+.shots img{height:min(72vw,480px);border-radius:24px;box-shadow:0 20px 50px rgba(0,0,0,.55);background:#0c1c30;border:1px solid var(--line);display:block}
+.shots figcaption{margin-top:10px;font-size:13.5px;color:var(--soft);font-weight:600}
+
+.band{background:linear-gradient(180deg,var(--bg2) 0%,var(--deep) 100%)}
+.faq{margin-top:34px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 20px}
+details summary{font-weight:700;cursor:pointer;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:'+';float:right;color:var(--accent);font-weight:800}
+details[open] summary::after{content:'–'}
+details p{color:var(--soft);margin:10px 0 0;font-size:15.5px}
+.credit{margin-top:40px;color:var(--faint);font-size:14.5px;max-width:840px;line-height:1.65}
+.credit a{color:var(--soft)}
+footer{padding:40px 0 60px;color:var(--faint);font-size:14px;border-top:1px solid var(--line)}
+footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
+
+@media (max-width:860px){
+  .grid,.faq{grid-template-columns:1fr}
+  nav .links{display:none}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#">
+      <span class="logo">☁️</span>
+      Cloud<span>Sky</span>
+    </a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#radar">Radar &amp; Satellite</a>
+      <a href="#gallery">Screens</a>
+      <a href="#credits">Data &amp; Licences</a>
+      <a href="live/">Live Web App →</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-icon" aria-hidden="true">🌦️</div>
+    <div class="eyebrow"><span class="dot"></span> Digital Urban · Real-Time Volumetric Weather</div>
+    <h1>The sky outside,<br>rendered in <span>live 3D</span>.</h1>
+    <p class="lead">
+      CloudSky turns live Met Office UKV 2km forecasts, EUMETSAT Meteosat infrared satellite imagery, and 60fps optical-flow rainfall radar into a living, raymarched volumetric sky on iPhone, iPad and Web.
+    </p>
+
+    <div class="cta">
+      <a class="btn store" href="live/">
+        <div>
+          <small>Try right now in WebGL 2</small>
+          <b>Launch Live Web Sky</b>
+        </div>
+      </a>
+      <a class="btn ghost" href="#gallery">Explore iOS Metal App</a>
+    </div>
+    <div class="platforms">Native Metal for iPhone &amp; iPad · WebGL 2 for Browser</div>
+
+    <div class="stage">
+      <img src="media/web-radar.png" alt="CloudSky live volumetric dawn clouds paired with the fluid GPU rainfall radar">
+      <div class="stage-bar">
+        <a class="launch-pill" href="live/">Open Interactive Sky →</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="kick">Atmosphere First</div>
+    <h2>Built to feel like <em>looking up</em>.</h2>
+    <p class="sub">
+      Instead of static icons and flat gradients, CloudSky raymarches real 3D volumetric clouds, rain curtains, solar elevation, and lunar phases in real time on Apple Silicon Metal and WebGL 2.
+    </p>
+
+    <div class="grid">
+      <div class="f">
+        <div class="e">☁️</div>
+        <h3>True 3D Volumetric Clouds</h3>
+        <p>Eight procedural cloud families — cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell and sea of clouds — mapped dynamically from high/low cloud layers, wind shear, and humidity.</p>
+      </div>
+      <div class="f">
+        <div class="e">🌧️</div>
+        <h3>GPU Volumetric Rain &amp; Glass Splashes</h3>
+        <p>Rain curtains and tapered streaks emerge directly from overhead cloud bases inside the shader, with raindrops splashing and bouncing off the frosted-glass interface cards below.</p>
+      </div>
+      <div class="f">
+        <div class="e">🌔</div>
+        <h3>Real Sun Position &amp; Moon Phases</h3>
+        <p>Built-in solar and lunar astronomy places the sun at its true altitude and azimuth and shades a spherical 3D Moon with the exact lunar phase terminator and earthshine.</p>
+      </div>
+      <div class="f">
+        <div class="e">🧭</div>
+        <h3>Gyro "Look Up" &amp; Play Today</h3>
+        <p>Enable CoreMotion gyro to physically tilt your iPhone toward the clouds, or tap <strong>Play Today</strong> to watch a 24-hour sky time-lapse unfold from dawn to moonlit night — and share sky postcards.</p>
+      </div>
+      <div class="f">
+        <div class="e">🎧</div>
+        <h3>Procedural Rain Ambience &amp; Haptics</h3>
+        <p>Synthesised stereo rain and wind audio via AVAudioEngine modulated live by precipitation and wind speed, paired with delicate CoreHaptics raindrop taps during showers.</p>
+      </div>
+      <div class="f">
+        <div class="e">📊</div>
+        <h3>Climate Normals &amp; Sky Honesty</h3>
+        <p>Compares today's temperature and month-to-date rainfall against 10-year ERA5 historical averages, and cross-checks Met Office UKV against ECMWF IFS to show live model confidence.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="radar" class="band">
+  <div class="wrap">
+    <div class="kick">Precision Nowcasting</div>
+    <h2>Crisp <em>Met Office-style</em> radar &amp; live satellite.</h2>
+    <p class="sub">
+      Full-screen native Apple Maps muted vector basemaps (Light &amp; Dark), 768px crisp RainViewer mosaics advected at 60fps with on-device +90 minute optical-flow nowcasting, and live EUMETSAT Meteosat 10.5 µm IR cloud overlays.
+    </p>
+
+    <div class="shots" id="gallery">
+      <figure>
+        <img src="media/iphone-rain.png" alt="CloudSky iPhone Metal app showing moonlit stratocumulus clouds and rain">
+        <figcaption>iPhone Metal · Live Moonlit Rain &amp; Glass Splashes</figcaption>
+      </figure>
+      <figure>
+        <img src="media/iphone-cumulus.png" alt="CloudSky iPhone Metal app showing golden-hour cumulus cloud">
+        <figcaption>iPhone Metal · Golden-Hour Volumetric Cumulus</figcaption>
+      </figure>
+      <figure>
+        <img src="media/web-night-rain.png" alt="CloudSky WebGL 2 ground view looking up into rainy clouds">
+        <figcaption>WebGL 2 · Ground-Level Canopy &amp; Rain Curtains</figcaption>
+      </figure>
+      <figure>
+        <img src="media/web-radar.png" alt="CloudSky Fluid GPU Rainfall Radar synced to 3D sky">
+        <figcaption>WebGL 2 · Fluid GPU Radar ↔ 3D Sky Sync</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="credits">
+  <div class="wrap">
+    <div class="kick">Open Data &amp; Attribution</div>
+    <h2>Data sources &amp; <em>licences</em>.</h2>
+
+    <div class="faq">
+      <details open>
+        <summary>Cloud Lab Volumetric Engine (MIT License)</summary>
+        <p>Real-time procedural volumetric cloud rendering and atmospheric scattering ported to Metal and extended with GPU precipitation from <a href="https://github.com/lovisdotio/cloud-lab" target="_blank" rel="noopener">Cloud Lab</a>. Copyright (c) 2026 Lovis Odin, MIT License.</p>
+      </details>
+      <details open>
+        <summary>Met Office UKV 2km &amp; Open-Meteo</summary>
+        <p>Forecasts use Met Office UKV 2km and UKMO Global models alongside ECMWF IFS and 10-year ERA5 historical normals via <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Contains Met Office data © British Crown copyright 2026 (CC BY-SA 4.0).</p>
+      </details>
+      <details>
+        <summary>EUMETSAT Meteosat IR Satellite</summary>
+        <p>Live infrared cloud satellite overlay sourced from EUMETSAT EUMETView WMS (MTG 10.5 µm HRFI). Contains modified EUMETSAT Meteosat data 2026.</p>
+      </details>
+      <details>
+        <summary>RainViewer &amp; Apple MapKit</summary>
+        <p>Precipitation radar mosaics provided by RainViewer with on-device optical-flow advection and short-range nowcasting, rendered over Apple MapKit vector maps on iOS and OpenStreetMap on Web.</p>
+      </details>
+    </div>
+
+    <p class="credit">
+      Part of the <a href="https://digitalurban.org" target="_blank" rel="noopener">Digital Urban</a> collection of spatial, environmental and creative technology experiments alongside <a href="https://github.com/digitalurban/city-clock-3d" target="_blank" rel="noopener">City Clock 3D</a> and <a href="https://github.com/digitalurban/Aqua_Clock_Web" target="_blank" rel="noopener">Aqua Clock</a>.
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <span>© 2026 Digital Urban · Andrew Hudson-Smith</span>
+    <span><a href="live/">Launch Live Web App</a> · <a href="https://github.com/digitalurban" target="_blank" rel="noopener">GitHub</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

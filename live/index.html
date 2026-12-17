@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live Sky · Open-Meteo Volumetric Weather</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <canvas id="sky-canvas" aria-label="Real-time volumetric cloud visualization driven by Open-Meteo weather"></canvas>
+  <div class="sky-vignette" aria-hidden="true"></div>
+
+  <div id="status-banner" class="status-banner" role="status" aria-live="polite">
+    <span class="spinner" aria-hidden="true"></span>
+    <span id="status-text">Loading live sky & weather…</span>
+  </div>
+
+  <main id="hud" class="hud">
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <div class="hud-panel search-wrap">
+        <span class="search-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+        </span>
+        <input
+          id="city-search"
+          type="search"
+          placeholder="Search city or region…"
+          autocomplete="off"
+          aria-label="Search location"
+        >
+        <button id="locate-btn" class="icon-btn" type="button" title="Use my current location" aria-label="Use my current location">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+          </svg>
+        </button>
+        <div id="search-results" class="search-results" hidden></div>
+      </div>
+
+      <div class="top-controls">
+        <button id="radar-btn" class="pill-btn" type="button" title="Open live fluid rainfall radar">
+          <span class="radar-dot" aria-hidden="true"></span>
+          <span>Radar</span>
+        </button>
+        <button id="unit-btn" class="pill-btn" type="button" title="Toggle Celsius / Fahrenheit">°C</button>
+        <button id="play-btn" class="pill-btn" type="button" title="Pause or resume sky animation">Pause</button>
+        <button id="zen-btn" class="pill-btn" type="button" title="Hide interface to view unobstructed sky">Hide HUD</button>
+      </div>
+    </header>
+
+    <!-- Middle Row: Live Current Conditions Card -->
+    <section class="middle-row">
+      <article class="hud-panel hero-card" aria-label="Current weather conditions">
+        <div class="hero-header">
+          <div>
+            <h1 id="location-name" class="location-name">London</h1>
+            <p id="location-meta" class="location-meta">Loading Open-Meteo conditions…</p>
+          </div>
+          <button id="mode-badge" class="mode-badge" type="button" title="Click to return to live conditions">Live Now</button>
+        </div>
+
+        <div class="hero-temp-row">
+          <div id="temp-main" class="temp-big">--°</div>
+          <div class="condition-block">
+            <div id="condition-main" class="condition-main">--</div>
+            <div id="condition-sub" class="condition-sub">Feels like --°</div>
+          </div>
+        </div>
+
+        <div class="sky-reason">
+          <span id="sky-reason-text">Mapping live sky…</span>
+          <strong id="sky-cloud-pct">--% cover</strong>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-cell">
+            <div class="metric-label">Wind</div>
+            <div id="metric-wind" class="metric-value">--</div>
+            <div id="metric-wind-sub" class="metric-sub">--</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Humidity</div>
+            <div id="metric-humidity" class="metric-value">--</div>
+            <div id="metric-pressure" class="metric-sub">-- hPa</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Precip</div>
+            <div id="metric-precip" class="metric-value">--</div>
+            <div id="metric-sun" class="metric-sub">--</div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Fluid GPU Rainfall Radar Panel -->
+      <aside id="radar-panel" class="hud-panel radar-panel" hidden aria-label="Live Rainfall Radar">
+        <div class="radar-header">
+          <div class="radar-title-wrap">
+            <h2 class="radar-title">Rainfall Radar</h2>
+            <span id="radar-time-pill" class="radar-time-pill">LIVE</span>
+          </div>
+          <div class="radar-head-actions">
+            <button id="radar-tilt-btn" class="radar-mini-btn" type="button" title="Toggle 3D storm perspective">3D</button>
+            <button id="radar-reset-pin-btn" class="radar-mini-btn" type="button" hidden title="Return pin to city">Reset Pin</button>
+            <button id="radar-close-btn" class="radar-mini-btn" type="button" aria-label="Close radar">✕</button>
+          </div>
+        </div>
+
+        <div id="radar-eta-text" class="radar-eta-text">Loading live radar mosaic…</div>
+
+        <div id="radar-stage" class="radar-stage" title="Click anywhere on the radar to preview that sky">
+          <div class="radar-plane">
+            <canvas id="radar-map" class="radar-layer"></canvas>
+            <canvas id="radar-gl" class="radar-layer"></canvas>
+            <canvas id="radar-overlay" class="radar-layer"></canvas>
+          </div>
+          <div class="radar-legend">
+            <span>Light</span>
+            <div class="radar-legend-bar"></div>
+            <span>Core</span>
+          </div>
+          <div class="radar-tap-hint">Tap cell to sync 3D sky</div>
+        </div>
+
+        <div class="radar-spark-wrap">
+          <div class="radar-spark-head">
+            <span>Next 90 min at pin</span>
+            <span>+90m</span>
+          </div>
+          <div id="radar-sparkbar" class="radar-sparkbar" aria-label="90-minute precipitation intensity"></div>
+        </div>
+
+        <div class="radar-scrubber-row">
+          <button id="radar-play-btn" class="radar-play-btn" type="button" title="Play or pause 60fps radar loop">▶</button>
+          <div class="radar-slider-wrap">
+            <input id="radar-slider" class="radar-slider" type="range" min="-40" max="90" step="1" value="0" aria-label="Radar timeline">
+            <div class="radar-slider-ticks">
+              <span>-40m</span>
+              <span class="tick-now">NOW</span>
+              <span>+45m</span>
+              <span>+90m</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- Bottom Forecast Dock -->
+    <section class="hud-panel forecast-dock" aria-label="Weather forecast">
+      <div class="dock-header">
+        <div class="dock-tabs" role="tablist">
+          <button id="tab-hourly" class="dock-tab active" type="button" role="tab" aria-selected="true">Next 24 Hours</button>
+          <button id="tab-daily" class="dock-tab" type="button" role="tab" aria-selected="false">7-Day Forecast</button>
+        </div>
+        <div class="dock-hint">Click any forecast slot to preview its sky & weather · Drag sky to orbit</div>
+        <div class="attribution">
+          <span>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></span>
+          <span>·</span>
+          <span>Sky: <a href="https://github.com/lovisdotio/cloud-lab" target="_blank" rel="noopener">Cloud Lab</a></span>
+        </div>
+      </div>
+
+      <div id="hourly-strip" class="forecast-strip" role="tabpanel"></div>
+      <div id="daily-strip" class="forecast-strip" role="tabpanel" hidden></div>
+    </section>
+
+    <button id="zen-restore-btn" class="pill-btn zen-restore" type="button">Show HUD</button>
+  </main>
+
+  <!-- Precipitation & HUD-splash canvas overlay -->
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
