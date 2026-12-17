@@ -73,18 +73,53 @@ nav .links a:hover{color:var(--ink)}
 .stage{
   margin:38px auto 0;max-width:1060px;border-radius:22px;overflow:hidden;
   box-shadow:0 32px 80px rgba(0,0,0,.58), 0 0 0 1px rgba(164,212,248,.22);
-  background:#030912;aspect-ratio:16/9.6;position:relative;
+  background:#030912;aspect-ratio:16/9.6;position:relative;text-align:left;
 }
 .stage img{width:100%;height:100%;display:block;object-fit:cover}
-.stage .stage-bar{
-  position:absolute;bottom:16px;right:16px;display:flex;gap:10px;
+.stage-scrim{
+  position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(6,14,26,.32) 0%,rgba(6,14,26,0) 38%,rgba(6,14,26,.55) 100%);
 }
+.stage-hud{
+  position:absolute;inset:18px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;
+}
+.stage-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.stage-card{
+  background:rgba(10,18,30,.52);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);
+  border-radius:18px;padding:16px 20px;min-width:265px;box-shadow:0 12px 32px rgba(0,0,0,.32);
+}
+.stage-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.stage-city{font-size:18px;font-weight:700;letter-spacing:-.015em}
+.stage-live{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:rgba(124,196,255,.22);border:1px solid rgba(124,196,255,.45);color:#dff2ff}
+.stage-temp-row{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-top:6px}
+.stage-temp{font-size:48px;font-weight:300;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.stage-cond{text-align:right;font-size:13.5px;font-weight:600}
+.stage-cond small{display:block;font-size:11.5px;font-weight:500;color:var(--soft);margin-top:2px}
+.stage-metrics{display:flex;gap:14px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12);font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}
+.stage-metrics b{color:#fff;font-weight:600}
+.stage-bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.stage-strip{
+  display:flex;gap:8px;padding:10px 12px;border-radius:16px;
+  background:rgba(10,18,30,.54);border:1px solid rgba(255,255,255,.15);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+}
+.stage-hr{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:48px;font-size:11px;color:var(--soft);font-variant-numeric:tabular-nums}
+.stage-hr b{color:#fff;font-size:13px}
+.stage-hr.on{background:rgba(124,196,255,.22);border:1px solid rgba(124,196,255,.45);border-radius:10px;padding:4px 6px}
 .stage .launch-pill{
-  padding:10px 18px;border-radius:999px;background:rgba(6,16,28,.82);
-  border:1px solid rgba(124,196,255,.45);color:#fff;font-weight:700;font-size:14px;
-  text-decoration:none;backdrop-filter:blur(12px);
+  pointer-events:auto;
+  padding:11px 18px;border-radius:999px;background:rgba(6,16,28,.82);
+  border:1px solid rgba(124,196,255,.48);color:#fff;font-weight:700;font-size:14px;
+  text-decoration:none;backdrop-filter:blur(12px);white-space:nowrap;
 }
 .stage .launch-pill:hover{background:var(--accent);color:#06101c}
+@media (max-width:720px){
+  .stage{aspect-ratio:16/12}
+  .stage-strip{display:none}
+  .stage-card{padding:12px 14px;min-width:210px}
+  .stage-temp{font-size:38px}
+}
 
 section{padding:84px 0}
 h2{font-size:clamp(32px,4.4vw,48px);letter-spacing:-.028em;line-height:1.08;margin:0 0 14px;font-weight:850}
@@ -161,8 +196,40 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
 
     <div class="stage">
       <img src="media/hero-cloudscape.jpg" alt="CloudSky real-time golden-hour volumetric cloudscape with sunbeams and misty rain curtains">
-      <div class="stage-bar">
-        <a class="launch-pill" href="live/">Open Interactive Sky →</a>
+      <div class="stage-scrim" aria-hidden="true"></div>
+      <div class="stage-hud">
+        <div class="stage-top">
+          <div class="stage-card">
+            <div class="stage-card-head">
+              <span class="stage-city">London</span>
+              <span class="stage-live">LIVE · UKV 2KM</span>
+            </div>
+            <div class="stage-temp-row">
+              <span id="hero-temp" class="stage-temp">9°</span>
+              <div class="stage-cond">
+                <span id="hero-cond">⛅ Partly Cloudy</span>
+                <small id="hero-hl">Feels 7° · H 11° L 5°</small>
+              </div>
+            </div>
+            <div class="stage-metrics">
+              <span>Wind <b id="hero-wind">14 km/h</b></span>
+              <span>Cloud <b id="hero-cloud">68%</b></span>
+              <span>Precip <b id="hero-precip">0.2 mm</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-bottom">
+          <div id="hero-strip" class="stage-strip" aria-label="Live hourly preview">
+            <div class="stage-hr on"><span>Now</span><span>⛅</span><b>9°</b></div>
+            <div class="stage-hr"><span>+1h</span><span>🌦️</span><b>10°</b></div>
+            <div class="stage-hr"><span>+2h</span><span>🌤️</span><b>11°</b></div>
+            <div class="stage-hr"><span>+3h</span><span>☀️</span><b>11°</b></div>
+            <div class="stage-hr"><span>+4h</span><span>⛅</span><b>10°</b></div>
+            <div class="stage-hr"><span>+5h</span><span>🌙</span><b>8°</b></div>
+          </div>
+          <a class="launch-pill" href="live/">Open Interactive Sky →</a>
+        </div>
       </div>
     </div>
   </div>
@@ -277,5 +344,42 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
   </div>
 </footer>
 
+<script>
+// Hydrate the hero weather HUD with live Met Office UKV data from Open-Meteo
+(async () => {
+  try {
+    const wmo = (c, d = 1) => {
+      if (c === 0) return [d ? '☀️' : '🌙', 'Clear Sky'];
+      if (c === 1) return [d ? '🌤️' : '🌙', 'Mainly Clear'];
+      if (c === 2) return ['⛅', 'Partly Cloudy'];
+      if (c === 3) return ['☁️', 'Overcast'];
+      if (c === 45 || c === 48) return ['🌫️', 'Fog'];
+      if (c >= 51 && c <= 67) return ['🌦️', 'Rain'];
+      if (c >= 71 && c <= 86) return ['❄️', 'Showers'];
+      if (c >= 95) return ['⛈️', 'Storm'];
+      return ['☁️', 'Cloudy'];
+    };
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=51.5074&longitude=-0.1278&current=temperature_2m,apparent_temperature,weather_code,cloud_cover,wind_speed_10m,precipitation,is_day&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&models=ukmo_seamless&timezone=auto&forecast_days=2');
+    const j = await r.json();
+    const cur = j.current;
+    const [ic, lbl] = wmo(cur.weather_code, cur.is_day);
+    document.getElementById('hero-temp').textContent = Math.round(cur.temperature_2m) + '°';
+    document.getElementById('hero-cond').textContent = ic + ' ' + lbl;
+    document.getElementById('hero-hl').textContent = `Feels ${Math.round(cur.apparent_temperature)}° · H ${Math.round(j.daily.temperature_2m_max[0])}° L ${Math.round(j.daily.temperature_2m_min[0])}°`;
+    document.getElementById('hero-wind').textContent = Math.round(cur.wind_speed_10m) + ' km/h';
+    document.getElementById('hero-cloud').textContent = Math.round(cur.cloud_cover) + '%';
+    document.getElementById('hero-precip').textContent = Number(cur.precipitation || 0).toFixed(1) + ' mm';
+    const pref = cur.time.slice(0, 13);
+    const start = Math.max(0, j.hourly.time.findIndex(t => t.startsWith(pref)));
+    const strip = document.getElementById('hero-strip');
+    strip.innerHTML = Array.from({ length: 6 }, (_, k) => {
+      const i = start + k;
+      const [hi] = wmo(j.hourly.weather_code[i], j.hourly.is_day[i]);
+      const t = k === 0 ? 'Now' : j.hourly.time[i].slice(11, 16);
+      return `<div class="stage-hr${k === 0 ? ' on' : ''}"><span>${t}</span><span>${hi}</span><b>${Math.round(j.hourly.temperature_2m[i])}°</b></div>`;
+    }).join('');
+  } catch {}
+})();
+</script>
 </body>
 </html>
