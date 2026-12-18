@@ -104,25 +104,84 @@ function tileFloatToLatLon(tx, ty, z) {
   return { lat, lon };
 }
 
-/**
- * RainViewer Universal Blue pixel to normalized intensity 0..1.
- * The app reads premultiplied pixels, so canvas values are premultiplied first:
- * without this, faint drizzle is mistaken for heavy rain.
- */
-function universalBlueToIntensity(r0, g0, b0, a) {
+// RainViewer Universal Blue, opaque colours: [dBZ from, dBZ to, start RGB, end RGB]. The last colour of a
+// segment is excluded. Source: rainviewer.com/api/color-schemes.html. Mirrored in the app's RadarEngine.swift.
+const BLUE_SEGMENTS = [
+  // rain
+  [15, 20, 0x88ddee, 0x00a3e0],
+  [20, 25, 0x00a3e0, 0x0077aa],
+  [25, 30, 0x0077aa, 0x005588],
+  [30, 35, 0x005588, 0x004460],
+  [35, 40, 0xffee00, 0xffaa00],
+  [40, 45, 0xffaa00, 0xff7700],
+  [45, 50, 0xff4400, 0xc10000],
+  [50, 55, 0xc10000, 0x440000],
+  [55, 60, 0xffaaff, 0xff77ff],
+  [60, 65, 0xff77ff, 0xff44ff],
+  [65, 66, 0xffffff, 0xffffff],
+  // snow
+  [10, 25, 0xbfffff, 0x5f9fff],
+  [25, 55, 0x5f9fff, 0x003fff],
+  [55, 75, 0x003fff, 0x0000ff],
+];
+
+const BLUE_COLORS = BLUE_SEGMENTS.flatMap(([from, to, c0, c1]) =>
+  Array.from({ length: to - from }, (_, i) => {
+    const f = i / (to - from);
+    const ch = (shift) => ((c0 >> shift) & 255) * (1 - f) + ((c1 >> shift) & 255) * f;
+    return { dbz: from + i, r: ch(16), g: ch(8), b: ch(0) };
+  })
+);
+
+// [mm/h, intensity]: the palette's step edges, so each legend colour starts at its labelled rate
+const RATE_TO_INTENSITY = [
+  [0.1, RADAR_MIN], [0.5, 0.16], [1, 0.3], [2, 0.44], [4, 0.56], [8, 0.68], [16, 0.8], [32, 0.9], [64, 0.96], [128, 1],
+];
+
+export function rainRateToIntensity(mmh) {
+  if (mmh < 0.1) return 0;
+  for (let i = 1; i < RATE_TO_INTENSITY.length; i++) {
+    const [r1, v1] = RATE_TO_INTENSITY[i];
+    if (mmh < r1) {
+      const [r0, v0] = RATE_TO_INTENSITY[i - 1];
+      return v0 + ((v1 - v0) * Math.log(mmh / r0)) / Math.log(r1 / r0);
+    }
+  }
+  return 1;
+}
+
+/** Radar reflectivity to rain rate by Marshall-Palmer: Z = 200 R^1.6 */
+function dbzToRainRate(dbz) {
+  return Math.pow(Math.pow(10, dbz / 10) / 200, 1 / 1.6);
+}
+
+export function universalBlueToDbz(r, g, b, a) {
+  if (a < 255) {
+    // Weakest echoes: the colour barely changes and opacity carries the value
+    if (b > r) return Math.round(-10 + a / 12.75); // snow
+    return Math.round(a <= 100 ? -10 + (a - 20) / (16 / 3) : 5 + (a - 100) / 10);
+  }
+  let best = Infinity;
+  let dbz = 0;
+  for (const c of BLUE_COLORS) {
+    const d = (c.r - r) ** 2 + (c.g - g) ** 2 + (c.b - b) ** 2;
+    if (d < best) { best = d; dbz = c.dbz; }
+  }
+  return dbz;
+}
+
+const gridValueCache = new Map();
+
+/** RainViewer Universal Blue pixel to a grid value 0..255. */
+function universalBlueToGrid(r, g, b, a) {
   if (a < 14) return 0;
-  const af = a / 255;
-  const r = Math.round(r0 * af);
-  const g = Math.round(g0 * af);
-  const b = Math.round(b0 * af);
-  if (r > 165 && b < 135) {
-    return Math.min(1, 0.72 + ((r - 165) / 90) * 0.22 + (g < 140 ? 0.06 : 0));
+  const key = ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+  let v = gridValueCache.get(key);
+  if (v === undefined) {
+    v = Math.ceil(rainRateToIntensity(dbzToRainRate(universalBlueToDbz(r, g, b, a))) * 255);
+    gridValueCache.set(key, v);
   }
-  if (r > 110 && b > 140) {
-    return Math.min(0.74, 0.56 + ((r - 110) / 145) * 0.18);
-  }
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return clamp((1 - lum * 0.78) * 0.62 * af + 0.12 * af, 0.08, 0.56);
+  return v;
 }
 
 /**
@@ -464,8 +523,7 @@ export class RainfallRadar {
         for (let i = 0; i < GRID * GRID; i++) {
           const o = i * 4;
           if (rgba[o + 3] < 14) continue;
-          const v = universalBlueToIntensity(rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]);
-          grid[i] = Math.floor(v * 255);
+          grid[i] = universalBlueToGrid(rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]);
         }
 
         loaded.push({
@@ -546,8 +604,7 @@ export class RainfallRadar {
       if (!this.isCustomPin && this.minutely15?.precipitation?.length) {
         const idx15 = Math.min(this.minutely15.precipitation.length - 1, Math.floor(m / 15));
         const mm = this.minutely15.precipitation[idx15] || 0;
-        const omVal = clamp(mm / 2.2, 0, 1);
-        val = Math.max(val, omVal * 0.85);
+        val = Math.max(val, rainRateToIntensity(mm * 4)); // mm in 15 min to mm/h
       }
       bars.push(Number(val.toFixed(3)));
     }
