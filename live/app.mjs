@@ -33,7 +33,9 @@ const els = {
   zenBtn: $('zen-btn'),
   zenRestoreBtn: $('zen-restore-btn'),
   radarPanel: $('radar-panel'),
+  radarTitle: $('radar-title'),
   radarTimePill: $('radar-time-pill'),
+  radarTickStart: $('radar-tick-start'),
   radarTiltBtn: $('radar-tilt-btn'),
   radarResetPinBtn: $('radar-reset-pin-btn'),
   radarCloseBtn: $('radar-close-btn'),
@@ -719,6 +721,17 @@ function setupEvents() {
   window.addEventListener('resize', resizeCanvases);
 }
 
+/** Slider position, and the clock time of the radar picture on show. */
+function updateRadarTime(offsetMin, frameTime) {
+  const m = Math.round(offsetMin);
+  els.radarSlider.value = String(m);
+  const clock = frameTime
+    ? new Date((frameTime + m * 60) * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  els.radarTimePill.textContent = `${m === 0 ? 'LATEST' : m < 0 ? 'PAST' : 'NOWCAST'} ${clock}`.trim();
+  els.radarTimePill.classList.toggle('nowcast', m > 0);
+}
+
 async function boot() {
   weatherFx = new WeatherFX(els.fxCanvas, els.canvas, getVisibleHudColliders);
 
@@ -727,7 +740,12 @@ async function boot() {
     glCanvas: els.radarGl,
     overlayCanvas: els.radarOverlay,
     satImage: els.radarSat,
-    onMetaUpdate: ({ summary, bars, isCustomPin }) => {
+    onMetaUpdate: ({ summary, bars, isCustomPin, offsetMin, source, minPast, frameTime }) => {
+      els.radarTitle.textContent = { metoffice: 'Met Office Radar', rainviewer: 'RainViewer Radar' }[source] || 'Rainfall Radar';
+      els.radarSlider.min = String(minPast);
+      els.radarTickStart.textContent = `${minPast}m`;
+      els.radarSlider.parentElement.style.setProperty('--span', String(90 - minPast));
+      updateRadarTime(offsetMin, frameTime);
       els.radarEtaText.textContent = summary;
       els.radarResetPinBtn.hidden = !isCustomPin;
       els.radarSparkbar.innerHTML = bars
@@ -738,19 +756,8 @@ async function boot() {
         })
         .join('');
     },
-    onSkySync: ({ intensity, offsetMin, isCustomPin }) => {
-      const m = Math.round(offsetMin);
-      els.radarSlider.value = String(m);
-      if (m === 0) {
-        els.radarTimePill.textContent = isCustomPin ? 'LIVE · PIN' : 'LIVE';
-        els.radarTimePill.classList.remove('nowcast');
-      } else if (m < 0) {
-        els.radarTimePill.textContent = `PAST ${m}m`;
-        els.radarTimePill.classList.remove('nowcast');
-      } else {
-        els.radarTimePill.textContent = `NOWCAST +${m}m`;
-        els.radarTimePill.classList.add('nowcast');
-      }
+    onSkySync: ({ intensity, offsetMin, frameTime }) => {
+      updateRadarTime(offsetMin, frameTime);
 
       // Live-sync the 3D Cloud Lab sky & HUD glass splashes to the radar cell under the pin
       const snap = getSelectedSnapshot();
@@ -794,6 +801,13 @@ async function boot() {
   }
 
   await weatherPromise;
+
+  // Keep the radar current while it is open
+  const refreshRadar = () => {
+    if (!document.hidden && !els.radarPanel.hidden) radar.refresh();
+  };
+  setInterval(refreshRadar, 60000);
+  document.addEventListener('visibilitychange', refreshRadar);
 
   let lastTs = null;
   function tick(ts) {

@@ -159,6 +159,7 @@ body.is-heavy-rain .hud-panel {
 
 .search-wrap {
   position: relative;
+  z-index: 40; /* keeps the results above the cards below */
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1059,12 +1060,37 @@ body.is-heavy-rain .hud-panel {
   margin: 0;
 }
 
+.radar-slider-wrap {
+  --span: 150; /* minutes from the first frame to +90, set by the page */
+}
+
 .radar-slider-ticks {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 1.3em;
   font-size: 10px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.radar-slider-ticks span {
+  position: absolute;
+  left: 0;
+}
+
+/* 16px is the slider thumb, whose centre stops half its width short of each end */
+.radar-slider-ticks .tick-now {
+  left: calc(8px + (100% - 16px) * (var(--span) - 90) / var(--span));
+  transform: translateX(-50%);
+}
+
+.radar-slider-ticks .tick-45 {
+  left: calc(8px + (100% - 16px) * (var(--span) - 45) / var(--span));
+  transform: translateX(-50%);
+}
+
+.radar-slider-ticks .tick-end {
+  left: auto;
+  right: 0;
 }
 
 .radar-slider-ticks .tick-now {

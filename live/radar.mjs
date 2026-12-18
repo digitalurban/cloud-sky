@@ -1,11 +1,15 @@
 /**
- * Rainfall radar, matched to the iOS app (RadarEngine.swift and renderRadar in CloudShaders.msl):
- * - RainViewer zoom 7 mosaic, 3x3 unsmoothed 512px tiles = 1536x1536
+ * Rainfall radar:
+ * - UK: Met Office 1 km rain rates from its open data archive, every 15 minutes (metoffice-radar.mjs)
+ * - Elsewhere, or if that fails: RainViewer zoom 7 tiles, every 10 minutes
+ * - Both end up on one 1536x1536 web map grid, with the iOS app's palette (CloudShaders.msl)
  * - Discrete Met Office-style mm/h colour steps, nearest-neighbour sampling
- * - Optical-flow interpolation between 10-min frames and a +90 min nowcast
+ * - Optical-flow interpolation between frames and a +90 min nowcast
  * - Optional EUMETSAT Meteosat IR cloud overlay, light and dark basemap
  * Change the palette, thresholds or tile decoding in both places together.
  */
+
+import { listFrames } from './metoffice-radar.mjs';
 
 // [upper bound of intensity, r, g, b]
 const RADAR_STEPS = [
@@ -45,9 +49,10 @@ uniform sampler2D texA;
 uniform sampler2D texB;
 uniform vec2 resolution;
 uniform vec4 uvRect;       // xy = grid UV at the top-left of the view, zw = UV extent
-uniform vec2 velocity;     // UV shift per 10 minutes
+uniform vec2 velocity;     // UV shift per frame interval
 uniform float frac;        // 0..1 blend between A and B (past)
-uniform float futureSteps; // > 0 when nowcasting forward from B (in 10-min units)
+uniform float futureSteps; // > 0 when nowcasting forward from B (in frame intervals)
+uniform float decay;       // nowcast fade per frame interval
 out vec4 frag;
 
 vec3 radarPalette(float v) {
@@ -68,7 +73,14 @@ void main() {
   if (futureSteps <= 0.001) {
     val = mix(cell(texA, uv - velocity * frac), cell(texB, uv + velocity * (1.0 - frac)), frac);
   } else {
-    val = cell(texB, uv - velocity * futureSteps) * exp(-futureSteps * 0.045);
+    val = cell(texB, uv - velocity * futureSteps) * exp(-futureSteps * decay);
+  }
+
+  // Grey veil where the Met Office radars cannot see (grid value 1)
+  float here = cell(texB, uv);
+  if (here > 0.002 && here < 0.006) {
+    frag = vec4(vec3(0.42, 0.46, 0.53) * 0.28, 0.28);
+    return;
   }
 
   if (val < ${glsl(RADAR_MIN)}) {
@@ -236,7 +248,7 @@ function estimateStormVelocity(gridPrev, gridCurr) {
     }
   }
 
-  // Convert 64-grid shift to normalized UV velocity per 10-minute step
+  // Convert 64-grid shift to normalized UV velocity per frame interval
   return { vx: bestDx / S, vy: bestDy / S, confidence: clamp(bestScore / Math.sqrt(energyA * energyB), 0, 1) };
 }
 
@@ -269,10 +281,12 @@ export class RainfallRadar {
     this.isCustomPin = false;
 
     this.frames = []; // [{ time, grid: Uint8Array(GRID*GRID), tex: WebGLTexture }]
-    this.velocity = { vx: 0.012, vy: 0.004 }; // UV per 10-min
+    this.stepMin = 10; // minutes between frames: 15 for the Met Office, 10 for RainViewer
+    this.source = ''; // 'metoffice' or 'rainviewer'
+    this.velocity = { vx: 0.012, vy: 0.004 }; // UV per frame interval
     this.minutely15 = null;
 
-    // Timeline offset in minutes relative to NOW: [-50 .. +90]
+    // Timeline offset in minutes relative to the newest frame
     this.offsetMin = 0;
     this.playing = false;
     this.loaded = false;
@@ -310,6 +324,7 @@ export class RainfallRadar {
       velocity: gl.getUniformLocation(prog, 'velocity'),
       frac: gl.getUniformLocation(prog, 'frac'),
       futureSteps: gl.getUniformLocation(prog, 'futureSteps'),
+      decay: gl.getUniformLocation(prog, 'decay'),
       uvRect: gl.getUniformLocation(prog, 'uvRect'),
     };
   }
@@ -389,6 +404,7 @@ export class RainfallRadar {
     const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
     if (key === this.activeLocationKey && this.loaded) {
       this.computeAndEmitETA();
+      this.refresh();
       return;
     }
 
@@ -428,19 +444,128 @@ export class RainfallRadar {
       vx: clamp((Math.sin(moveRad) * kmPer10Min) / Math.max(100, gridKm), -0.05, 0.05),
       vy: clamp((-Math.cos(moveRad) * kmPer10Min) / Math.max(100, gridKm), -0.05, 0.05),
     };
-    this.velocity = fallbackVel;
+    this.windVel = fallbackVel;
+    this.setFrames([], 10, '');
 
-    // Load basemap & RainViewer frames in parallel
-    await Promise.all([
-      this.loadBasemap(),
-      this.loadRainViewerFrames(fallbackVel),
-    ]);
+    await Promise.all([this.loadBasemap(), this.loadRadar()]);
     if (key !== this.activeLocationKey) return; // another city was chosen meanwhile
 
     this.loading = false;
     this.loaded = true;
+    this.setOffsetMin(0, false);
     this.computeAndEmitETA();
-    this.drawOverlay();
+  }
+
+  /** Met Office for the UK; RainViewer everywhere else, and whenever the Met Office archive is unavailable. */
+  async loadRadar() {
+    const key = this.activeLocationKey;
+    const nearUK = this.cityLat > 48 && this.cityLat < 62 && this.cityLon > -13 && this.cityLon < 4;
+    if (nearUK && (await this.loadMetOfficeFrames())) return;
+    if (key === this.activeLocationKey) await this.loadRainViewerFrames();
+  }
+
+  /** Fetch newer frames, if there are any. The current ones stay on screen meanwhile. */
+  async refresh() {
+    if (!this.loaded || this.loading || Date.now() - this.checkedAt < 4 * 60000) return;
+    this.loading = true;
+    const key = this.activeLocationKey;
+    const before = this.frames.at(-1)?.time;
+    try {
+      await this.loadRadar();
+    } finally {
+      if (key === this.activeLocationKey) this.loading = false;
+    }
+    if (key !== this.activeLocationKey || this.frames.at(-1)?.time === before) return;
+    this.loadSatellite();
+    this.setOffsetMin(this.offsetMin, false);
+    this.computeAndEmitETA();
+  }
+
+  /** Swap in a set of frames: [{ time (Unix seconds), key, grid }], oldest first. */
+  setFrames(frames, stepMin, source) {
+    const keep = new Set(frames.map((f) => f.tex).filter(Boolean));
+    for (const f of this.frames) if (f.tex && !keep.has(f.tex)) this.gl?.deleteTexture(f.tex);
+    for (const f of frames) f.tex ??= this.createRadarTexture(f.grid);
+    this.frames = frames;
+    this.stepMin = stepMin;
+    this.source = source;
+    this.checkedAt = Date.now();
+
+    const wind = this.windVel || { vx: 0, vy: 0 };
+    const scale = stepMin / 10; // wind estimate is per 10 minutes
+    this.velocity = { vx: wind.vx * scale, vy: wind.vy * scale };
+    if (frames.length < 2) return;
+    // Real storm motion from the last two frames, blended with the wind estimate
+    const est = estimateStormVelocity(frames.at(-2).grid, frames.at(-1).grid);
+    if (est && est.confidence > 0.35) {
+      const w = clamp(est.confidence, 0.35, 0.85);
+      this.velocity = {
+        vx: est.vx * w + this.velocity.vx * (1 - w),
+        vy: est.vy * w + this.velocity.vy * (1 - w),
+      };
+    }
+  }
+
+  get minPast() {
+    return this.frames.length ? -(this.frames.length - 1) * this.stepMin : -40;
+  }
+
+  /** Minutes since the newest frame was observed. */
+  get frameAge() {
+    return this.frames.length ? clamp((Date.now() / 1000 - this.frames.at(-1).time) / 60, 0, 45) : 0;
+  }
+
+  /** The last hour from the Met Office. Returns false if it cannot be used here. */
+  async loadMetOfficeFrames() {
+    const key = this.activeLocationKey;
+    try {
+      const all = await listFrames();
+      const newest = all[0];
+      if (!newest || Date.now() - newest.time > 60 * 60000) throw new Error('no recent Met Office radar');
+      const want = all.slice(0, 5).filter((f) => newest.time - f.time <= 60 * 60000).reverse();
+      const have = new Map(this.source === 'metoffice' ? this.frames.map((f) => [f.key, f]) : []);
+      const grids = await this.convertInWorker(want.filter((f) => !have.has(f.key)).map((f) => f.key));
+      if (key !== this.activeLocationKey) return true; // superseded by another city
+
+      const frames = want.flatMap((f) => {
+        const grid = grids.get(f.key);
+        return have.get(f.key) || (grid ? [{ key: f.key, time: f.time / 1000, grid }] : []);
+      });
+      // A gap would break the even spacing, so keep only the unbroken run up to the newest frame
+      let start = frames.length - 1;
+      while (start > 0 && frames[start].time - frames[start - 1].time === 900) start--;
+      const run = frames.slice(Math.max(0, start));
+      if (!run.length) throw new Error('no readable Met Office radar files');
+
+      const x = clamp(Math.floor(this.cityU * GRID), 0, GRID - 1);
+      const y = clamp(Math.floor(this.cityV * GRID), 0, GRID - 1);
+      if (run.at(-1).grid[y * GRID + x] === 1) return false; // outside coverage
+      this.setFrames(run, 15, 'metoffice');
+      return true;
+    } catch (err) {
+      console.warn('Met Office radar unavailable:', err);
+      return false;
+    }
+  }
+
+  convertInWorker(keys) {
+    const grids = new Map();
+    if (!keys.length) return Promise.resolve(grids);
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(new URL('./metoffice-worker.mjs', import.meta.url), { type: 'module' });
+      let left = keys.length;
+      const done = () => { clearTimeout(timer); worker.terminate(); resolve(grids); };
+      const timer = setTimeout(done, 45000); // slow connection: use whatever has arrived
+      worker.onerror = (e) => { clearTimeout(timer); worker.terminate(); reject(new Error(e.message || 'radar worker failed')); };
+      worker.onmessage = ({ data }) => {
+        if (data.grid) grids.set(data.key, data.grid);
+        else console.warn('Met Office radar file skipped:', data.key, data.error);
+        if (--left === 0) done();
+      };
+      worker.postMessage({
+        keys, zoom: this.zoom, originX: this.originTileX, originY: this.originTileY, span: this.gridSpan, size: GRID,
+      });
+    });
   }
 
   async loadBasemap() {
@@ -474,15 +599,9 @@ export class RainfallRadar {
     this.drawBasemap();
   }
 
-  async loadRainViewerFrames(fallbackVel) {
+  async loadRainViewerFrames() {
     const key = this.activeLocationKey;
     const loaded = [];
-    // Release old GL textures
-    if (this.gl) {
-      this.frames.forEach((f) => f.tex && this.gl.deleteTexture(f.tex));
-    }
-    this.frames = [];
-
     try {
       const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
       if (!res.ok) throw new Error(`RainViewer ${res.status}`);
@@ -491,6 +610,10 @@ export class RainfallRadar {
       // Take latest 5 past frames (40 mins of 10-min intervals = 45 tiles, safely under rate limit)
       const past = (meta.radar?.past || []).slice(-5);
       if (!past.length) return;
+      if (this.source === 'rainviewer' && this.frames.at(-1)?.time === past.at(-1).time) {
+        this.checkedAt = Date.now();
+        return;
+      }
 
       const n = Math.pow(2, this.zoom);
       const scratch = document.createElement('canvas');
@@ -529,25 +652,10 @@ export class RainfallRadar {
         loaded.push({
           time: frameMeta.time,
           grid,
-          tex: this.createRadarTexture(grid),
         });
       }
 
-      this.frames = loaded;
-
-      // Estimate real storm motion vector from the last 2-3 radar frames
-      if (this.frames.length >= 2) {
-        const last = this.frames[this.frames.length - 1].grid;
-        const prev = this.frames[this.frames.length - 2].grid;
-        const est = estimateStormVelocity(prev, last);
-        if (est && est.confidence > 0.35) {
-          const w = clamp(est.confidence, 0.35, 0.85);
-          this.velocity = {
-            vx: est.vx * w + fallbackVel.vx * (1 - w),
-            vy: est.vy * w + fallbackVel.vy * (1 - w),
-          };
-        }
-      }
+      this.setFrames(loaded, 10, 'rainviewer');
     } catch (err) {
       console.warn('Radar load warning:', err);
     }
@@ -569,8 +677,8 @@ export class RainfallRadar {
   sampleIntensityAt(u, v, offsetMin = this.offsetMin) {
     if (!this.frames.length) return 0;
     const count = this.frames.length;
-    const minPast = -(count - 1) * 10;
-    const clampedMin = clamp(offsetMin, minPast, 90);
+    const { minPast, stepMin } = this;
+    const clampedMin = clamp(offsetMin, minPast, 135); // +90 min beyond now, for a frame up to 45 min old
 
     const readGrid = (grid, su, sv) => {
       if (su < 0 || su > 1 || sv < 0 || sv > 1) return 0;
@@ -580,7 +688,7 @@ export class RainfallRadar {
     };
 
     if (clampedMin <= 0) {
-      const fPos = (clampedMin - minPast) / 10;
+      const fPos = (clampedMin - minPast) / stepMin;
       const idxA = clamp(Math.floor(fPos), 0, count - 1);
       const idxB = clamp(idxA + 1, 0, count - 1);
       const frac = fPos - idxA;
@@ -588,18 +696,19 @@ export class RainfallRadar {
       const vB = readGrid(this.frames[idxB].grid, u + this.velocity.vx * (1 - frac), v + this.velocity.vy * (1 - frac));
       return vA * (1 - frac) + vB * frac;
     } else {
-      const steps = clampedMin / 10;
+      const steps = clampedMin / stepMin;
       const latest = this.frames[count - 1].grid;
       const vF = readGrid(latest, u - this.velocity.vx * steps, v - this.velocity.vy * steps);
-      return vF * Math.exp(-steps * 0.045);
+      return vF * Math.exp(-clampedMin * 0.0045);
     }
   }
 
   computeAndEmitETA() {
-    // 18 bars covering 0..+90 min (every 5 minutes)
+    // 18 bars covering now to +90 min (every 5 minutes), allowing for the age of the newest frame
     const bars = [];
+    const age = this.frameAge;
     for (let m = 0; m < 90; m += 5) {
-      let val = this.sampleIntensityAt(this.pinU, this.pinV, m);
+      let val = this.sampleIntensityAt(this.pinU, this.pinV, m + age);
       // Blend with Open-Meteo minutely_15 when inspecting the main city pin
       if (!this.isCustomPin && this.minutely15?.precipitation?.length) {
         const idx15 = Math.min(this.minutely15.precipitation.length - 1, Math.floor(m / 15));
@@ -641,13 +750,15 @@ export class RainfallRadar {
         pinLat: this.pinLat,
         pinLon: this.pinLon,
         hasFrames: this.frames.length > 0,
+        source: this.source,
+        minPast: this.minPast,
+        frameTime: this.frames.at(-1)?.time,
       });
     }
   }
 
   setOffsetMin(min, syncSky = true) {
-    const minPast = this.frames.length ? -(this.frames.length - 1) * 10 : -40;
-    this.offsetMin = clamp(min, minPast, 90);
+    this.offsetMin = clamp(min, this.minPast, 90);
     if (syncSky && this.onSkySync) {
       const intensity = this.sampleIntensityAt(this.pinU, this.pinV, this.offsetMin);
       this.onSkySync({
@@ -656,6 +767,7 @@ export class RainfallRadar {
         isCustomPin: this.isCustomPin,
         lat: this.pinLat,
         lon: this.pinLon,
+        frameTime: this.frames.at(-1)?.time,
       });
     }
     this.drawOverlay();
@@ -714,9 +826,8 @@ export class RainfallRadar {
 
   render(dt) {
     if (this.playing && this.frames.length) {
-      const minPast = -(this.frames.length - 1) * 10;
-      let next = this.offsetMin + dt * 16; // smooth ~8s loop from -40m to +90m
-      if (next > 90) next = minPast;
+      let next = this.offsetMin + dt * 16; // smooth ~9s loop
+      if (next > 90) next = this.minPast;
       this.setOffsetMin(next, true);
     }
 
@@ -727,7 +838,7 @@ export class RainfallRadar {
     }
 
     const count = this.frames.length;
-    const minPast = -(count - 1) * 10;
+    const { minPast, stepMin } = this;
     const clampedMin = clamp(this.offsetMin, minPast, 90);
 
     let texA = this.frames[count - 1].tex;
@@ -736,7 +847,7 @@ export class RainfallRadar {
     let futureSteps = 0;
 
     if (clampedMin <= 0) {
-      const fPos = (clampedMin - minPast) / 10;
+      const fPos = (clampedMin - minPast) / stepMin;
       const idxA = clamp(Math.floor(fPos), 0, count - 1);
       const idxB = clamp(idxA + 1, 0, count - 1);
       texA = this.frames[idxA].tex;
@@ -745,7 +856,7 @@ export class RainfallRadar {
     } else {
       texA = this.frames[count - 1].tex;
       texB = texA;
-      futureSteps = clampedMin / 10;
+      futureSteps = clampedMin / stepMin;
     }
 
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
@@ -765,6 +876,7 @@ export class RainfallRadar {
     gl.uniform2f(this.uLoc.velocity, this.velocity.vx, this.velocity.vy);
     gl.uniform1f(this.uLoc.frac, frac);
     gl.uniform1f(this.uLoc.futureSteps, futureSteps);
+    gl.uniform1f(this.uLoc.decay, stepMin * 0.0045);
     gl.uniform4f(this.uLoc.uvRect, this.view.u0, this.view.v0, this.view.us, this.view.vs);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);

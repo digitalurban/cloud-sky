@@ -7,7 +7,7 @@ CloudSky pairs a native **Metal** / **WebGL 2** procedural volumetric cloud rend
 ## Highlights
 - **3D Volumetric Clouds & Rain Curtains**: 8 cloud families, 7 atmospheric lighting rigs, GPU raymarched virga/rain shafts, and glass-rim splash physics.
 - **True Astronomy**: Real solar altitude/azimuth and physically shaded 3D lunar phases with earthshine.
-- **CloudCast-Inspired Radar**: Native Apple Maps Light/Dark muted vector basemaps, 768×768 native-res radar, 60fps optical-flow `+90m` nowcasting, and live EUMETSAT Meteosat 10.5 µm IR cloud overlay.
+- **Rainfall Radar**: Met Office 1 km rain rates for the UK on the Web (RainViewer elsewhere and on iOS), Light/Dark muted basemaps, 60fps optical-flow `+90m` nowcasting, and live EUMETSAT Meteosat 10.5 µm IR cloud overlay.
 - **iOS Native Features**: CoreMotion Gyro "Look Up" mode, procedural AVAudioEngine rain/wind ambience + CoreHaptics raindrop taps, 24-hour "Play Today" sky time-lapse, and shareable sky postcards.
 - **Climate & Sky Honesty**: 10-year ERA5 temperature anomaly & month-to-date rainfall vs. average, plus Met Office UKV vs. ECMWF IFS forecast spread.
 
@@ -16,4 +16,6 @@ CloudSky pairs a native **Metal** / **WebGL 2** procedural volumetric cloud rend
 - **Met Office Data**: Contains Met Office data © British Crown copyright 2026, licensed under CC BY-SA 4.0.
 - **Open-Meteo & ERA5**: Weather data by Open-Meteo.com (CC BY 4.0); contains modified Copernicus Climate Change Service ERA5 data.
 - **EUMETSAT**: Contains modified EUMETSAT Meteosat data 2026.
+- **Met Office radar**: UK 1 km surface rain-rate composite, British Crown copyright, Met Office, CC BY-SA 4.0, via the [Registry of Open Data on AWS](https://registry.opendata.aws/met-office-uk-radar-observations/).
 - **RainViewer**: Radar mosaic frames provided by RainViewer.com.
+- **jsfive**: HDF5 reader, public domain (`live/vendor`).

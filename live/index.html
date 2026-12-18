@@ -98,7 +98,7 @@
       <aside id="radar-panel" class="hud-panel radar-panel" hidden aria-label="Live Rainfall Radar">
         <div class="radar-header">
           <div class="radar-title-wrap">
-            <h2 class="radar-title">Rainfall Radar</h2>
+            <h2 id="radar-title" class="radar-title">Rainfall Radar</h2>
             <span id="radar-time-pill" class="radar-time-pill">LIVE</span>
           </div>
           <div class="radar-head-actions">
@@ -146,12 +146,12 @@
         <div class="radar-scrubber-row">
           <button id="radar-play-btn" class="radar-play-btn" type="button" title="Play or pause 60fps radar loop">▶</button>
           <div class="radar-slider-wrap">
-            <input id="radar-slider" class="radar-slider" type="range" min="-40" max="90" step="1" value="0" aria-label="Radar timeline">
+            <input id="radar-slider" class="radar-slider" type="range" min="-60" max="90" step="1" value="0" aria-label="Radar timeline">
             <div class="radar-slider-ticks">
-              <span>-40m</span>
-              <span class="tick-now">NOW</span>
-              <span>+45m</span>
-              <span>+90m</span>
+              <span id="radar-tick-start">-60m</span>
+              <span class="tick-now">LATEST</span>
+              <span class="tick-45">+45m</span>
+              <span class="tick-end">+90m</span>
             </div>
           </div>
         </div>
