@@ -10,6 +10,7 @@
  */
 
 import { listFrames } from './metoffice-radar.mjs';
+import { parseOpenMeteoDate } from './astronomy.mjs';
 
 // [upper bound of intensity, r, g, b]
 const RADAR_STEPS = [
@@ -284,7 +285,7 @@ export class RainfallRadar {
     this.stepMin = 10; // minutes between frames: 15 for the Met Office, 10 for RainViewer
     this.source = ''; // 'metoffice' or 'rainviewer'
     this.velocity = { vx: 0.012, vy: 0.004 }; // UV per frame interval
-    this.minutely15 = null;
+    this.forecastRain = []; // [{ end (ms), mm in the 15 minutes before it }]
 
     // Timeline offset in minutes relative to the newest frame
     this.offsetMin = 0;
@@ -400,7 +401,12 @@ export class RainfallRadar {
   }
 
   async loadForLocation(lat, lon, forecastData) {
-    this.minutely15 = forecastData?.minutely_15 || null;
+    // Each Open-Meteo total covers the 15 minutes UP TO its time
+    const q = forecastData?.minutely_15;
+    this.forecastRain = (q?.time || []).map((iso, i) => ({
+      end: parseOpenMeteoDate(iso, forecastData.utc_offset_seconds).getTime(),
+      mm: q.precipitation?.[i] || 0,
+    }));
     const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
     if (key === this.activeLocationKey && this.loaded) {
       this.computeAndEmitETA();
@@ -710,9 +716,9 @@ export class RainfallRadar {
     for (let m = 0; m < 90; m += 5) {
       let val = this.sampleIntensityAt(this.pinU, this.pinV, m + age);
       // Blend with Open-Meteo minutely_15 when inspecting the main city pin
-      if (!this.isCustomPin && this.minutely15?.precipitation?.length) {
-        const idx15 = Math.min(this.minutely15.precipitation.length - 1, Math.floor(m / 15));
-        const mm = this.minutely15.precipitation[idx15] || 0;
+      if (!this.isCustomPin) {
+        const at = Date.now() + m * 60000;
+        const mm = this.forecastRain.find((slot) => slot.end > at)?.mm || 0;
         val = Math.max(val, rainRateToIntensity(mm * 4)); // mm in 15 min to mm/h
       }
       bars.push(Number(val.toFixed(3)));
