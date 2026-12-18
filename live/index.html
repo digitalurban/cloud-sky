@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Live Sky · Open-Meteo Volumetric Weather</title>
+  <title>CloudSky Live · Met Office UKV Volumetric Weather</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <canvas id="sky-canvas" aria-label="Real-time volumetric cloud visualization driven by Open-Meteo weather"></canvas>
+  <canvas id="sky-canvas" aria-label="Real-time volumetric cloud visualization driven by Met Office UKV weather"></canvas>
   <div class="sky-vignette" aria-hidden="true"></div>
 
   <div id="status-banner" class="status-banner" role="status" aria-live="polite">
@@ -45,7 +45,7 @@
           <span class="radar-dot" aria-hidden="true"></span>
           <span>Radar</span>
         </button>
-        <button id="unit-btn" class="pill-btn" type="button" title="Toggle Celsius / Fahrenheit">°C</button>
+        <button id="unit-btn" class="pill-btn" type="button" title="Change units">°C · mph</button>
         <button id="play-btn" class="pill-btn" type="button" title="Pause or resume sky animation">Pause</button>
         <button id="zen-btn" class="pill-btn" type="button" title="Hide interface to view unobstructed sky">Hide HUD</button>
       </div>
@@ -57,7 +57,7 @@
         <div class="hero-header">
           <div>
             <h1 id="location-name" class="location-name">London</h1>
-            <p id="location-meta" class="location-meta">Loading Open-Meteo conditions…</p>
+            <p id="location-meta" class="location-meta">Loading Met Office UKV conditions…</p>
           </div>
           <button id="mode-badge" class="mode-badge" type="button" title="Click to return to live conditions">Live Now</button>
         </div>
@@ -113,13 +113,24 @@
         <div id="radar-stage" class="radar-stage" title="Click anywhere on the radar to preview that sky">
           <div class="radar-plane">
             <canvas id="radar-map" class="radar-layer"></canvas>
+            <img id="radar-sat" class="radar-sat" alt="" hidden>
             <canvas id="radar-gl" class="radar-layer"></canvas>
             <canvas id="radar-overlay" class="radar-layer"></canvas>
           </div>
-          <div class="radar-legend">
-            <span>Light</span>
-            <div class="radar-legend-bar"></div>
-            <span>Core</span>
+          <div class="radar-legend" aria-label="Rain rate in millimetres per hour">
+            <span>mm/h</span>
+            <div>
+              <div class="radar-legend-bar"></div>
+              <div class="radar-legend-ticks"><span>0.1</span><span>0.5</span><span>2</span><span>8</span><span>&gt;64</span></div>
+            </div>
+          </div>
+          <div class="radar-tools">
+            <button id="radar-sat-btn" type="button" aria-pressed="false" aria-label="Satellite cloud overlay" title="EUMETSAT Meteosat IR cloud overlay">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"></path></svg>
+            </button>
+            <button id="radar-theme-btn" type="button" aria-pressed="false" aria-label="Dark map" title="Light / dark map">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg>
+            </button>
           </div>
           <div class="radar-tap-hint">Tap cell to sync 3D sky</div>
         </div>
@@ -156,9 +167,12 @@
         </div>
         <div class="dock-hint">Click any forecast slot to preview its sky & weather · Drag sky to orbit</div>
         <div class="attribution">
-          <span>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></span>
-          <span>·</span>
-          <span>Sky: <a href="https://github.com/lovisdotio/cloud-lab" target="_blank" rel="noopener">Cloud Lab</a></span>
+          <span>Met Office UKV</span>
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
+          <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>
+          <span>EUMETSAT</span>
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+          <a href="https://github.com/lovisdotio/cloud-lab" target="_blank" rel="noopener">Cloud Lab</a>
         </div>
       </div>
 
@@ -168,6 +182,19 @@
 
     <button id="zen-restore-btn" class="pill-btn zen-restore" type="button">Show HUD</button>
   </main>
+
+  <!-- EUMETSAT IR to cloud colour and opacity: the satellite step of the app's renderRadar shader -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="ir-clouds" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1">
+      <feColorMatrix values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  1 0 0 0 0"></feColorMatrix>
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues="0.700 0.700 0.700 0.700 0.700 0.700 0.700 0.700 0.700 0.700 0.700 0.700 0.702 0.708 0.718 0.731 0.748 0.767 0.788 0.810 0.833 0.856 0.878 0.900 0.920 0.938 0.954 0.966 0.975 0.980 0.980 0.980 0.980"></feFuncR>
+        <feFuncG type="table" tableValues="0.750 0.750 0.750 0.750 0.750 0.750 0.750 0.750 0.750 0.750 0.750 0.750 0.751 0.757 0.765 0.777 0.791 0.807 0.825 0.844 0.864 0.883 0.903 0.921 0.939 0.954 0.968 0.978 0.986 0.990 0.990 0.990 0.990"></feFuncG>
+        <feFuncB type="table" tableValues="0.820 0.820 0.820 0.820 0.820 0.820 0.820 0.820 0.820 0.820 0.820 0.820 0.821 0.825 0.831 0.840 0.851 0.863 0.876 0.891 0.905 0.920 0.935 0.949 0.962 0.973 0.983 0.991 0.997 1.000 1.000 1.000 1.000"></feFuncB>
+        <feFuncA type="table" tableValues="0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.005 0.021 0.046 0.079 0.119 0.165 0.215 0.269 0.324 0.380 0.436 0.490 0.541 0.588 0.630 0.665 0.693 0.711 0.720 0.720 0.720 0.720 0.720 0.720 0.720"></feFuncA>
+      </feComponentTransfer>
+    </filter>
+  </svg>
 
   <!-- Precipitation & HUD-splash canvas overlay -->
   <canvas id="fx-canvas" aria-hidden="true"></canvas>

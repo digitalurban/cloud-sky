@@ -739,8 +739,9 @@ body.is-heavy-rain .hud-panel {
 /* Attribution Footer inside Dock */
 .attribution {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -855,12 +856,17 @@ body.is-heavy-rain .hud-panel {
   position: relative;
   width: 100%;
   aspect-ratio: 1.18 / 1;
+  max-height: max(180px, calc(100vh - 490px)); /* keep the timeline clear of the forecast dock */
   border-radius: 14px;
   overflow: hidden;
-  background: #0b111d;
+  background: #fff;
   border: 1px solid rgba(255, 255, 255, 0.14);
   cursor: crosshair;
   perspective: 720px;
+}
+
+.radar-stage.dark {
+  background: #14171f;
 }
 
 .radar-plane {
@@ -899,10 +905,67 @@ body.is-heavy-rain .hud-panel {
 }
 
 .radar-legend-bar {
-  width: 68px;
-  height: 5px;
+  width: 117px;
+  height: 7px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #3dc7fa, #3b82f6, #735cf5, #c252f0, #f77352, #ffdb6b);
+  background: linear-gradient(90deg, #6bb8f5 0.00% 11.11%, #3347c7 11.11% 22.22%, #24943d 22.22% 33.33%, #a3e029 33.33% 44.44%, #fadb1f 44.44% 55.56%, #f5851a 55.56% 66.67%, #db241f 66.67% 77.78%, #94147a 77.78% 88.89%, #f552c7 88.89% 100.00%);
+}
+
+.radar-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Muted basemap, light by default as in the app */
+#radar-map {
+  filter: saturate(0.3) brightness(1.08) contrast(0.86);
+}
+
+.radar-stage.dark #radar-map {
+  filter: invert(1) hue-rotate(180deg) saturate(0.3) brightness(0.72) contrast(1.05);
+}
+
+.radar-sat {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: none;
+  filter: url(#ir-clouds);
+}
+
+.radar-stage.satellite .radar-sat:not([hidden]) {
+  display: block;
+}
+
+.radar-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.radar-tools button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 14, 24, 0.72);
+  color: #fff;
+  cursor: pointer;
+}
+
+.radar-tools button[aria-pressed='true'] {
+  color: #4dd8ff;
+  border-color: rgba(77, 216, 255, 0.55);
 }
 
 .radar-tap-hint {
@@ -1003,6 +1066,12 @@ body.is-heavy-rain .hud-panel {
 }
 
 /* Responsive adjustments */
+@media (max-width: 1240px) {
+  .dock-hint {
+    display: none;
+  }
+}
+
 @media (max-width: 820px) {
   .hud {
     padding: 12px;

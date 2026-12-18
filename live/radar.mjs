@@ -1,12 +1,38 @@
 /**
- * High-craft GPU Rainfall Radar Engine:
- * - Live RainViewer past 2h mosaic (2026 hash-path API, zoom 6, 3x3 grid)
- * - Dark matte Carto basemap
- * - Phase-correlation optical-flow storm velocity estimation (blended with Open-Meteo wind)
- * - 60fps fluid optical-flow advection between 10-min frames + on-device +90 min nowcast
- * - Custom WebGL 2 radar shader (bicubic smoothing, atmospheric color ramp, iso-contours, wind flow shimmer)
- * - 90-minute minute-by-minute ETA / dry-window intelligence + clickable Virtual Observer Pin
+ * Rainfall radar, matched to the iOS app (RadarEngine.swift and renderRadar in CloudShaders.msl):
+ * - RainViewer zoom 7 mosaic, 3x3 unsmoothed 512px tiles = 1536x1536
+ * - Discrete Met Office-style mm/h colour steps, nearest-neighbour sampling
+ * - Optical-flow interpolation between 10-min frames and a +90 min nowcast
+ * - Optional EUMETSAT Meteosat IR cloud overlay, light and dark basemap
+ * Change the palette, thresholds or tile decoding in both places together.
  */
+
+// [upper bound of intensity, r, g, b]
+const RADAR_STEPS = [
+  [0.16, 0.42, 0.72, 0.96], // 0.1 mm/h
+  [0.3, 0.2, 0.28, 0.78], // 0.5
+  [0.44, 0.14, 0.58, 0.24], // 1
+  [0.56, 0.64, 0.88, 0.16], // 2
+  [0.68, 0.98, 0.86, 0.12], // 4
+  [0.8, 0.96, 0.52, 0.1], // 8
+  [0.9, 0.86, 0.14, 0.12], // 16
+  [0.96, 0.58, 0.08, 0.48], // 32
+  [Infinity, 0.96, 0.32, 0.78], // >64
+];
+const RADAR_MIN = 0.065;
+
+/** CSS colour for an intensity, or null when it is below the drawn threshold. */
+export function radarColorCss(v) {
+  if (v < RADAR_MIN) return null;
+  const [, r, g, b] = RADAR_STEPS.find(([max]) => v < max);
+  return `rgb(${[r, g, b].map((c) => Math.round(c * 255)).join(',')})`;
+}
+
+const glsl = (n) => n.toFixed(3);
+const PALETTE_GLSL = RADAR_STEPS.map(([max, r, g, b]) => {
+  const ret = `return vec3(${glsl(r)}, ${glsl(g)}, ${glsl(b)});`;
+  return Number.isFinite(max) ? `  if (v < ${glsl(max)}) ${ret}` : `  ${ret}`;
+}).join('\n');
 
 const RADAR_VERT = `#version 300 es
 void main() {
@@ -18,110 +44,45 @@ precision highp float;
 uniform sampler2D texA;
 uniform sampler2D texB;
 uniform vec2 resolution;
+uniform vec4 uvRect;       // xy = grid UV at the top-left of the view, zw = UV extent
 uniform vec2 velocity;     // UV shift per 10 minutes
 uniform float frac;        // 0..1 blend between A and B (past)
 uniform float futureSteps; // > 0 when nowcasting forward from B (in 10-min units)
-uniform float time;
-uniform float dispersion;  // gentle spread during nowcast
 out vec4 frag;
 
-// Smooth 5-tap soft-bicubic sample to eliminate blocky zoom-6 radar pixels
-float sampleSmooth(sampler2D tex, vec2 uv, float spread) {
-  if (uv.x < 0.01 || uv.x > 0.99 || uv.y < 0.01 || uv.y > 0.99) return 0.0;
-  vec2 px = vec2(1.0 / 256.0) * (1.25 + spread * 2.2);
-  float c = texture(tex, uv).r;
-  float n = texture(tex, uv + vec2(0.0, -px.y)).r;
-  float s = texture(tex, uv + vec2(0.0,  px.y)).r;
-  float e = texture(tex, uv + vec2( px.x, 0.0)).r;
-  float w = texture(tex, uv + vec2(-px.x, 0.0)).r;
-  return c * 0.44 + (n + s + e + w) * 0.14;
-}
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float valueNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-// Perceptually uniform atmospheric rainfall color ramp
 vec3 radarPalette(float v) {
-  vec3 c0 = vec3(0.24, 0.78, 0.98); // Light drizzle: ice cyan
-  vec3 c1 = vec3(0.23, 0.51, 0.96); // Light-mod rain: sapphire
-  vec3 c2 = vec3(0.45, 0.36, 0.96); // Moderate rain: indigo
-  vec3 c3 = vec3(0.76, 0.32, 0.94); // Heavy rain: electric violet
-  vec3 c4 = vec3(0.97, 0.45, 0.32); // Intense core: warm coral-amber
-  vec3 c5 = vec3(1.00, 0.86, 0.42); // Extreme convective core: bright gold
+${PALETTE_GLSL}
+}
 
-  if (v < 0.25) return mix(c0, c1, v / 0.25);
-  if (v < 0.50) return mix(c1, c2, (v - 0.25) / 0.25);
-  if (v < 0.72) return mix(c2, c3, (v - 0.50) / 0.22);
-  if (v < 0.88) return mix(c3, c4, (v - 0.72) / 0.16);
-  return mix(c4, c5, clamp((v - 0.88) / 0.12, 0.0, 1.0));
+float cell(sampler2D tex, vec2 uv) {
+  if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
+  return texture(tex, uv).r;
 }
 
 void main() {
   // Flip Y so uv=(0,0) is top-left (matching map tiles)
-  vec2 uv = vec2(gl_FragCoord.x / resolution.x, 1.0 - gl_FragCoord.y / resolution.y);
+  vec2 screen = vec2(gl_FragCoord.x / resolution.x, 1.0 - gl_FragCoord.y / resolution.y);
+  vec2 uv = uvRect.xy + screen * uvRect.zw;
 
-  float val = 0.0;
+  float val;
   if (futureSteps <= 0.001) {
-    // Fluid optical-flow interpolation between past frame A and B
-    vec2 uvA = uv - velocity * frac;
-    vec2 uvB = uv + velocity * (1.0 - frac);
-    float vA = sampleSmooth(texA, uvA, 0.0);
-    float vB = sampleSmooth(texB, uvB, 0.0);
-    val = mix(vA, vB, frac);
+    val = mix(cell(texA, uv - velocity * frac), cell(texB, uv + velocity * (1.0 - frac)), frac);
   } else {
-    // On-device forward advection nowcast from latest live frame B
-    vec2 uvF = uv - velocity * futureSteps;
-    val = sampleSmooth(texB, uvF, dispersion);
-    // Gentle convective attenuation at far nowcast horizons (+60..+90m)
-    val *= exp(-futureSteps * 0.045);
+    val = cell(texB, uv - velocity * futureSteps) * exp(-futureSteps * 0.045);
   }
 
-  // Soft threshold & edge feather
-  float mask = smoothstep(0.055, 0.14, val);
-  if (mask <= 0.002) {
+  if (val < ${glsl(RADAR_MIN)}) {
     frag = vec4(0.0);
     return;
   }
-
-  vec3 col = radarPalette(clamp(val, 0.0, 1.0));
-
-  // Subtle animated wind-aligned micro-flow shimmer inside active rain cells
-  vec2 dir = length(velocity) > 0.0005 ? normalize(velocity) : vec2(0.7, 0.3);
-  vec2 perp = vec2(-dir.y, dir.x);
-  vec2 flowUV = vec2(dot(uv, dir) * 28.0 - time * 1.45, dot(uv, perp) * 44.0);
-  float shimmer = valueNoise(flowUV) * 0.14 + valueNoise(flowUV * 2.1 + 3.7) * 0.08;
-  col += col * shimmer * smoothstep(0.15, 0.7, val);
-
-  // Crisp iso-intensity contour lines at moderate (0.35), heavy (0.60), extreme (0.82)
-  float c1 = 1.0 - smoothstep(0.006, 0.022, abs(val - 0.35));
-  float c2 = 1.0 - smoothstep(0.006, 0.022, abs(val - 0.60));
-  float c3 = 1.0 - smoothstep(0.006, 0.022, abs(val - 0.82));
-  float contour = max(c1 * 0.28, max(c2 * 0.42, c3 * 0.55));
-  col = mix(col, vec3(0.95, 0.98, 1.0), contour);
-
-  // Soft luminous boost on heavy cores
-  float coreGlow = smoothstep(0.62, 0.95, val) * 0.25;
-  col += vec3(0.28, 0.14, 0.36) * coreGlow;
-
-  // Translucent glass-like alpha so dark basemap roads & labels stay crisp
-  float alpha = mask * (0.42 + clamp(val, 0.0, 1.0) * 0.44);
-  frag = vec4(col * alpha, alpha);
+  float alpha = 0.84 + clamp(val, 0.0, 1.0) * 0.14;
+  frag = vec4(radarPalette(val) * alpha, alpha);
 }
 `;
+
+const TILE = 512;
+const SPAN = 3;
+const GRID = TILE * SPAN; // 1536, as in the app
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -144,30 +105,32 @@ function tileFloatToLatLon(tx, ty, z) {
 }
 
 /**
- * Convert a RainViewer Universal Blue RGBA pixel to a normalized rainfall reflectivity 0..1.
+ * RainViewer Universal Blue pixel to normalized intensity 0..1.
+ * The app reads premultiplied pixels, so canvas values are premultiplied first:
+ * without this, faint drizzle is mistaken for heavy rain.
  */
-function universalBlueToIntensity(r, g, b, a) {
+function universalBlueToIntensity(r0, g0, b0, a) {
   if (a < 14) return 0;
   const af = a / 255;
-  // Warm colors (yellow/orange/red/pink) indicate heavy/intense precipitation
+  const r = Math.round(r0 * af);
+  const g = Math.round(g0 * af);
+  const b = Math.round(b0 * af);
   if (r > 165 && b < 135) {
-    return clamp(0.72 + ((r - 165) / 90) * 0.22 + (g < 140 ? 0.06 : 0), 0.72, 1.0);
+    return Math.min(1, 0.72 + ((r - 165) / 90) * 0.22 + (g < 140 ? 0.06 : 0));
   }
-  // Violet / magenta heavy bands
   if (r > 110 && b > 140) {
-    return clamp(0.56 + ((r - 110) / 145) * 0.18, 0.56, 0.74);
+    return Math.min(0.74, 0.56 + ((r - 110) / 145) * 0.18);
   }
-  // Blues / cyans (drizzle -> moderate rain): deeper saturation & darker luminance = heavier
   const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  const intensity = clamp((1.0 - lum * 0.78) * 0.62 * af + 0.12 * af, 0.08, 0.56);
-  return intensity;
+  return clamp((1 - lum * 0.78) * 0.62 * af + 0.12 * af, 0.08, 0.56);
 }
 
 /**
- * Lightweight phase-correlation / block-matching storm velocity estimator between two 256x256 grids.
+ * Lightweight phase-correlation / block-matching storm velocity estimator between two radar grids.
  */
 function estimateStormVelocity(gridPrev, gridCurr) {
-  const S = 64; // downsample 256 -> 64 (4x4 stride)
+  const S = 64;
+  const stride = GRID / S;
   const a = new Float32Array(S * S);
   const b = new Float32Array(S * S);
   let energyA = 0;
@@ -175,8 +138,8 @@ function estimateStormVelocity(gridPrev, gridCurr) {
 
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
-      const vA = gridPrev[(y * 4) * 256 + (x * 4)] / 255;
-      const vB = gridCurr[(y * 4) * 256 + (x * 4)] / 255;
+      const vA = gridPrev[y * stride * GRID + x * stride] / 255;
+      const vB = gridCurr[y * stride * GRID + x * stride] / 255;
       a[y * S + x] = vA;
       b[y * S + x] = vB;
       energyA += vA * vA;
@@ -219,17 +182,19 @@ function estimateStormVelocity(gridPrev, gridCurr) {
 }
 
 export class RainfallRadar {
-  constructor({ mapCanvas, glCanvas, overlayCanvas, onSkySync, onMetaUpdate }) {
+  constructor({ mapCanvas, glCanvas, overlayCanvas, satImage, onSkySync, onMetaUpdate }) {
     this.mapCanvas = mapCanvas;
     this.mapCtx = mapCanvas.getContext('2d');
     this.glCanvas = glCanvas;
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
+    this.satImage = satImage;
     this.onSkySync = onSkySync;
     this.onMetaUpdate = onMetaUpdate;
 
-    this.zoom = 6;
-    this.gridSpan = 3; // 3x3 tiles
+    this.zoom = 7;
+    this.gridSpan = SPAN;
+    this.view = { u0: 0, v0: 0, us: 1, vs: 1 }; // part of the grid on screen
     this.originTileX = 0;
     this.originTileY = 0;
 
@@ -244,14 +209,13 @@ export class RainfallRadar {
     this.pinLon = -0.1278;
     this.isCustomPin = false;
 
-    this.frames = []; // [{ time, grid: Uint8Array(256*256), tex: WebGLTexture }]
+    this.frames = []; // [{ time, grid: Uint8Array(GRID*GRID), tex: WebGLTexture }]
     this.velocity = { vx: 0.012, vy: 0.004 }; // UV per 10-min
     this.minutely15 = null;
 
     // Timeline offset in minutes relative to NOW: [-50 .. +90]
     this.offsetMin = 0;
     this.playing = false;
-    this.animTime = 0;
     this.loaded = false;
     this.loading = false;
     this.activeLocationKey = '';
@@ -287,8 +251,7 @@ export class RainfallRadar {
       velocity: gl.getUniformLocation(prog, 'velocity'),
       frac: gl.getUniformLocation(prog, 'frac'),
       futureSteps: gl.getUniformLocation(prog, 'futureSteps'),
-      time: gl.getUniformLocation(prog, 'time'),
-      dispersion: gl.getUniformLocation(prog, 'dispersion'),
+      uvRect: gl.getUniformLocation(prog, 'uvRect'),
     };
   }
 
@@ -298,11 +261,11 @@ export class RainfallRadar {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, grid);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, GRID, GRID, 0, gl.RED, gl.UNSIGNED_BYTE, grid);
     return tex;
   }
 
@@ -322,10 +285,44 @@ export class RainfallRadar {
     this.cssW = w;
     this.cssH = h;
 
-    if (this.basemapCache) {
-      this.mapCtx.drawImage(this.basemapCache, 0, 0, this.mapCanvas.width, this.mapCanvas.height);
+    this.updateView();
+  }
+
+  /** Show the full grid width (about 580 km over the UK) at true proportions, centred on the city. */
+  updateView() {
+    const vs = Math.min(1, (this.cssH || 1) / (this.cssW || 1));
+    this.view = { u0: 0, v0: clamp(this.cityV - vs / 2, 0, 1 - vs), us: 1, vs };
+    this.drawBasemap();
+    if (this.satImage) {
+      this.satImage.style.height = `${100 / vs}%`;
+      this.satImage.style.top = `${(-100 * this.view.v0) / vs}%`;
     }
     this.drawOverlay();
+  }
+
+  drawBasemap() {
+    const src = this.basemapCache;
+    if (!src || !this.mapCanvas.width) return;
+    const { u0, v0, us, vs } = this.view;
+    this.mapCtx.drawImage(
+      src, u0 * src.width, v0 * src.height, us * src.width, vs * src.height,
+      0, 0, this.mapCanvas.width, this.mapCanvas.height
+    );
+  }
+
+  /** Live Meteosat MTG 10.5 um IR for exactly the radar grid's bounds. Shown as an image, so no CORS is needed. */
+  loadSatellite() {
+    if (!this.satImage) return;
+    const half = 20037508.342789244;
+    const tile = (half * 2) / Math.pow(2, this.zoom);
+    const minX = -half + this.originTileX * tile;
+    const maxY = half - this.originTileY * tile;
+    const bbox = [minX, maxY - SPAN * tile, minX + SPAN * tile, maxY].map((n) => n.toFixed(1)).join(',');
+    this.satImage.hidden = true;
+    this.satImage.onload = () => { this.satImage.hidden = false; };
+    this.satImage.src =
+      'https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=mtg_fd:ir105_hrfi' +
+      `&srs=EPSG:3857&bbox=${bbox}&width=768&height=768&format=image/png&transparent=true`;
   }
 
   async loadForLocation(lat, lon, forecastData) {
@@ -357,6 +354,9 @@ export class RainfallRadar {
     this.pinU = this.cityU;
     this.pinV = this.cityV;
 
+    this.updateView();
+    this.loadSatellite();
+
     // Seed fallback velocity from Open-Meteo live wind (converted roughly to UV / 10 min)
     const windKmh = forecastData?.current?.wind_speed_10m ?? 18;
     const windDir = forecastData?.current?.wind_direction_10m ?? 240;
@@ -371,11 +371,12 @@ export class RainfallRadar {
     };
     this.velocity = fallbackVel;
 
-    // Load dark matte basemap & RainViewer frames in parallel
+    // Load basemap & RainViewer frames in parallel
     await Promise.all([
       this.loadBasemap(),
       this.loadRainViewerFrames(fallbackVel),
     ]);
+    if (key !== this.activeLocationKey) return; // another city was chosen meanwhile
 
     this.loading = false;
     this.loaded = true;
@@ -384,11 +385,12 @@ export class RainfallRadar {
   }
 
   async loadBasemap() {
+    const key = this.activeLocationKey;
     const off = document.createElement('canvas');
     off.width = 768;
     off.height = 768;
     const ctx = off.getContext('2d');
-    ctx.fillStyle = '#0c121e';
+    ctx.fillStyle = '#f2efe9';
     ctx.fillRect(0, 0, 768, 768);
 
     const n = Math.pow(2, this.zoom);
@@ -401,23 +403,21 @@ export class RainfallRadar {
         jobs.push(
           this.loadImage(url)
             .then((img) => {
-              ctx.save();
-              ctx.filter = 'invert(100%) hue-rotate(192deg) brightness(0.68) contrast(1.14) saturate(0.55)';
               ctx.drawImage(img, dx * 256, dy * 256, 256, 256);
-              ctx.restore();
             })
             .catch(() => {})
         );
       }
     }
     await Promise.all(jobs);
+    if (key !== this.activeLocationKey) return;
     this.basemapCache = off;
-    if (this.mapCanvas.width > 0) {
-      this.mapCtx.drawImage(off, 0, 0, this.mapCanvas.width, this.mapCanvas.height);
-    }
+    this.drawBasemap();
   }
 
   async loadRainViewerFrames(fallbackVel) {
+    const key = this.activeLocationKey;
+    const loaded = [];
     // Release old GL textures
     if (this.gl) {
       this.frames.forEach((f) => f.tex && this.gl.deleteTexture(f.tex));
@@ -435,42 +435,47 @@ export class RainfallRadar {
 
       const n = Math.pow(2, this.zoom);
       const scratch = document.createElement('canvas');
-      scratch.width = 256;
-      scratch.height = 256;
+      scratch.width = GRID;
+      scratch.height = GRID;
       const sctx = scratch.getContext('2d', { willReadFrequently: true });
+      sctx.imageSmoothingEnabled = false;
 
       for (const frameMeta of past) {
-        sctx.clearRect(0, 0, 256, 256);
-        const cellW = 256 / this.gridSpan;
+        if (key !== this.activeLocationKey) return;
+        sctx.clearRect(0, 0, GRID, GRID);
         const tileJobs = [];
         for (let dy = 0; dy < this.gridSpan; dy++) {
           for (let dx = 0; dx < this.gridSpan; dx++) {
             const tx = ((this.originTileX + dx) % n + n) % n;
             const ty = clamp(this.originTileY + dy, 0, n - 1);
-            const url = `${host}${frameMeta.path}/256/${this.zoom}/${tx}/${ty}/2/1_1.png`;
+            const url = `${host}${frameMeta.path}/${TILE}/${this.zoom}/${tx}/${ty}/2/0_1.png`;
             tileJobs.push(
               this.loadImage(url)
-                .then((img) => sctx.drawImage(img, dx * cellW, dy * cellW, cellW, cellW))
+                .then((img) => sctx.drawImage(img, dx * TILE, dy * TILE, TILE, TILE))
                 .catch(() => {})
             );
           }
         }
         await Promise.all(tileJobs);
+        if (key !== this.activeLocationKey) return;
 
-        const rgba = sctx.getImageData(0, 0, 256, 256).data;
-        const grid = new Uint8Array(256 * 256);
-        for (let i = 0; i < 256 * 256; i++) {
+        const rgba = sctx.getImageData(0, 0, GRID, GRID).data;
+        const grid = new Uint8Array(GRID * GRID);
+        for (let i = 0; i < GRID * GRID; i++) {
           const o = i * 4;
+          if (rgba[o + 3] < 14) continue;
           const v = universalBlueToIntensity(rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]);
-          grid[i] = Math.round(v * 255);
+          grid[i] = Math.floor(v * 255);
         }
 
-        this.frames.push({
+        loaded.push({
           time: frameMeta.time,
           grid,
           tex: this.createRadarTexture(grid),
         });
       }
+
+      this.frames = loaded;
 
       // Estimate real storm motion vector from the last 2-3 radar frames
       if (this.frames.length >= 2) {
@@ -511,9 +516,9 @@ export class RainfallRadar {
 
     const readGrid = (grid, su, sv) => {
       if (su < 0 || su > 1 || sv < 0 || sv > 1) return 0;
-      const x = clamp(Math.round(su * 255), 0, 255);
-      const y = clamp(Math.round(sv * 255), 0, 255);
-      return grid[y * 256 + x] / 255;
+      const x = clamp(Math.round(su * (GRID - 1)), 0, GRID - 1);
+      const y = clamp(Math.round(sv * (GRID - 1)), 0, GRID - 1);
+      return grid[y * GRID + x] / 255;
     };
 
     if (clampedMin <= 0) {
@@ -601,14 +606,15 @@ export class RainfallRadar {
 
   setPinFromClient(clientX, clientY) {
     const rect = this.overlayCanvas.getBoundingClientRect();
-    const u = clamp((clientX - rect.left) / Math.max(1, rect.width), 0.04, 0.96);
-    const v = clamp((clientY - rect.top) / Math.max(1, rect.height), 0.04, 0.96);
+    const { u0, v0, us, vs } = this.view;
+    const u = u0 + us * clamp((clientX - rect.left) / Math.max(1, rect.width), 0.02, 0.98);
+    const v = v0 + vs * clamp((clientY - rect.top) / Math.max(1, rect.height), 0.02, 0.98);
     this.pinU = u;
     this.pinV = v;
     const ll = tileFloatToLatLon(this.originTileX + u * this.gridSpan, this.originTileY + v * this.gridSpan, this.zoom);
     this.pinLat = ll.lat;
     this.pinLon = ll.lon;
-    this.isCustomPin = Math.hypot(u - this.cityU, v - this.cityV) > 0.03;
+    this.isCustomPin = Math.abs(ll.lat - this.cityLat) > 0.04 || Math.abs(ll.lon - this.cityLon) > 0.04;
     this.computeAndEmitETA();
     this.setOffsetMin(this.offsetMin, true);
   }
@@ -629,81 +635,27 @@ export class RainfallRadar {
     const h = this.cssH || 320;
     ctx.clearRect(0, 0, w, h);
 
-    const cx = this.cityU * w;
-    const cy = this.cityV * h;
-    const px = this.pinU * w;
-    const py = this.pinV * h;
+    const { u0, v0, us, vs } = this.view;
+    const px = ((this.pinU - u0) / us) * w;
+    const py = ((this.pinV - v0) / vs) * h;
 
-    // 1. 15 / 30 / 45-min arrival distance rings around active observer pin
-    const speedPx = Math.hypot(this.velocity.vx * w, this.velocity.vy * h);
-    const ringBase = clamp(speedPx * 1.5, 22, 54);
+    // The app's pin: red for the city, blue once moved, with a white halo
     ctx.save();
-    ctx.strokeStyle = 'rgba(180, 220, 255, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 4]);
-    [1, 2, 3].forEach((mult) => {
-      const r = ringBase * mult;
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.stroke();
-    });
-    ctx.setLineDash([]);
-
-    // 2. Subtle storm-track vector arrow showing storm movement direction
-    const vxPx = this.velocity.vx * w * 2.4;
-    const vyPx = this.velocity.vy * h * 2.4;
-    const vLen = Math.hypot(vxPx, vyPx);
-    if (vLen > 8) {
-      const scale = Math.min(44, vLen) / vLen;
-      const ex = px + vxPx * scale;
-      const ey = py + vyPx * scale;
-      ctx.strokeStyle = 'rgba(124, 196, 255, 0.65)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
-
-      const ang = Math.atan2(ey - py, ex - px);
-      ctx.fillStyle = 'rgba(124, 196, 255, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - 7 * Math.cos(ang - 0.45), ey - 7 * Math.sin(ang - 0.45));
-      ctx.lineTo(ex - 7 * Math.cos(ang + 0.45), ey - 7 * Math.sin(ang + 0.45));
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 3. City anchor dot (if user dropped a custom pin elsewhere)
-    if (this.isCustomPin) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 4. Pulsing active observer pin
-    const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 3.2);
-    ctx.strokeStyle = this.isCustomPin
-      ? `rgba(255, 190, 115, ${0.35 + pulse * 0.45})`
-      : `rgba(124, 196, 255, ${0.35 + pulse * 0.45})`;
-    ctx.lineWidth = 1.8;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1;
+    ctx.fillStyle = '#fff';
     ctx.beginPath();
-    ctx.arc(px, py, 7 + pulse * 5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = this.isCustomPin ? '#ffbe73' : '#7cc4ff';
-    ctx.beginPath();
-    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+    ctx.arc(px, py, 7.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
     ctx.restore();
+    ctx.fillStyle = this.isCustomPin ? '#007aff' : '#e63836';
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   render(dt) {
-    this.animTime += dt;
     if (this.playing && this.frames.length) {
       const minPast = -(this.frames.length - 1) * 10;
       let next = this.offsetMin + dt * 16; // smooth ~8s loop from -40m to +90m
@@ -725,7 +677,6 @@ export class RainfallRadar {
     let texB = texA;
     let frac = 0;
     let futureSteps = 0;
-    let dispersion = 0;
 
     if (clampedMin <= 0) {
       const fPos = (clampedMin - minPast) / 10;
@@ -738,7 +689,6 @@ export class RainfallRadar {
       texA = this.frames[count - 1].tex;
       texB = texA;
       futureSteps = clampedMin / 10;
-      dispersion = clamp(futureSteps / 9.0, 0, 1);
     }
 
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
@@ -758,8 +708,7 @@ export class RainfallRadar {
     gl.uniform2f(this.uLoc.velocity, this.velocity.vx, this.velocity.vy);
     gl.uniform1f(this.uLoc.frac, frac);
     gl.uniform1f(this.uLoc.futureSteps, futureSteps);
-    gl.uniform1f(this.uLoc.time, this.animTime);
-    gl.uniform1f(this.uLoc.dispersion, dispersion);
+    gl.uniform4f(this.uLoc.uvRect, this.view.u0, this.view.v0, this.view.us, this.view.vs);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.drawOverlay();

@@ -13,7 +13,8 @@ import {
   weatherToCloudScene,
 } from './weather.mjs';
 import { WeatherFX } from './weather-fx.mjs';
-import { RainfallRadar } from './radar.mjs';
+import { RainfallRadar, radarColorCss } from './radar.mjs';
+import { celestialState, parseOpenMeteoDate } from './astronomy.mjs';
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,6 +42,9 @@ const els = {
   radarMap: $('radar-map'),
   radarGl: $('radar-gl'),
   radarOverlay: $('radar-overlay'),
+  radarSat: $('radar-sat'),
+  radarThemeBtn: $('radar-theme-btn'),
+  radarSatBtn: $('radar-sat-btn'),
   radarSparkbar: $('radar-sparkbar'),
   radarPlayBtn: $('radar-play-btn'),
   radarSlider: $('radar-slider'),
@@ -65,7 +69,7 @@ const els = {
 };
 
 const appState = {
-  unit: 'C',
+  unit: 'uk', // same default and choices as the app: uk (°C, mph), metric (°C, km/h), imperial (°F, mph)
   location: PRESET_CITIES[0],
   forecast: null,
   selection: { mode: 'live', index: -1 }, // Always starts on live current conditions
@@ -88,13 +92,13 @@ function clamp(v, min, max) {
 
 function formatTemp(c) {
   if (c === null || c === undefined || Number.isNaN(c)) return '--°';
-  const val = appState.unit === 'F' ? (c * 9) / 5 + 32 : c;
+  const val = appState.unit === 'imperial' ? (c * 9) / 5 + 32 : c;
   return `${Math.round(val)}°`;
 }
 
 function formatSpeed(kmh) {
   if (kmh === null || kmh === undefined || Number.isNaN(kmh)) return '--';
-  if (appState.unit === 'F') {
+  if (appState.unit !== 'metric') {
     return `${Math.round(kmh * 0.621371)} mph`;
   }
   return `${Math.round(kmh)} km/h`;
@@ -205,6 +209,15 @@ function findCurrentHourIndex(data) {
 }
 
 function getSelectedSnapshot() {
+  const snap = buildSnapshot();
+  if (!snap) return null;
+  const { latitude, longitude } = appState.location;
+  const when = parseOpenMeteoDate(snap.timeIso, appState.forecast.utc_offset_seconds);
+  snap.celestial = celestialState(when, latitude, longitude);
+  return snap;
+}
+
+function buildSnapshot() {
   const data = appState.forecast;
   if (!data) return null;
 
@@ -227,7 +240,6 @@ function getSelectedSnapshot() {
       weatherCode: hourly.weather_code[i],
       cloudCover: hourly.cloud_cover[i],
       cloudLow: hourly.cloud_cover_low?.[i] ?? null,
-      cloudMid: hourly.cloud_cover_mid?.[i] ?? null,
       cloudHigh: hourly.cloud_cover_high?.[i] ?? null,
       windSpeed: hourly.wind_speed_10m[i],
       windDir: hourly.wind_direction_10m[i],
@@ -236,13 +248,12 @@ function getSelectedSnapshot() {
       pressure: cur.pressure_msl,
       precipitation: hourly.precipitation[i],
       precipProb: hourly.precipitation_probability?.[i] ?? null,
-      visibility: hourly.visibility?.[i] ?? 20000,
       isDay: hourly.is_day[i],
       sunriseIso: daily.sunrise[dayIdx],
       sunsetIso: daily.sunset[dayIdx],
       high: daily.temperature_2m_max[dayIdx],
       low: daily.temperature_2m_min[dayIdx],
-      seedKey: `${appState.location.name}-${timeIso}`,
+      seedKey: `${appState.location.name}-${dateStr}`,
     };
   }
 
@@ -261,7 +272,6 @@ function getSelectedSnapshot() {
       weatherCode: daily.weather_code[dIdx],
       cloudCover: hasH ? hourly.cloud_cover[hIdx] : 55,
       cloudLow: hasH ? hourly.cloud_cover_low?.[hIdx] ?? null : null,
-      cloudMid: hasH ? hourly.cloud_cover_mid?.[hIdx] ?? null : null,
       cloudHigh: hasH ? hourly.cloud_cover_high?.[hIdx] ?? null : null,
       windSpeed: daily.wind_speed_10m_max[dIdx],
       windDir: hasH ? hourly.wind_direction_10m[hIdx] : cur.wind_direction_10m,
@@ -270,13 +280,12 @@ function getSelectedSnapshot() {
       pressure: cur.pressure_msl,
       precipitation: daily.precipitation_sum[dIdx],
       precipProb: daily.precipitation_probability_max[dIdx],
-      visibility: hasH ? hourly.visibility?.[hIdx] ?? 20000 : 20000,
       isDay: 1,
       sunriseIso: daily.sunrise[dIdx],
       sunsetIso: daily.sunset[dIdx],
       high: daily.temperature_2m_max[dIdx],
       low: daily.temperature_2m_min[dIdx],
-      seedKey: `${appState.location.name}-${dateStr}`,
+      seedKey: `${appState.location.name}-${dateStr}-${dIdx}`,
     };
   }
 
@@ -289,7 +298,6 @@ function getSelectedSnapshot() {
     weatherCode: cur.weather_code,
     cloudCover: cur.cloud_cover,
     cloudLow: hourly.cloud_cover_low?.[currentIdx] ?? null,
-    cloudMid: hourly.cloud_cover_mid?.[currentIdx] ?? null,
     cloudHigh: hourly.cloud_cover_high?.[currentIdx] ?? null,
     windSpeed: cur.wind_speed_10m,
     windDir: cur.wind_direction_10m,
@@ -298,13 +306,12 @@ function getSelectedSnapshot() {
     pressure: cur.pressure_msl,
     precipitation: cur.precipitation,
     precipProb: hourly.precipitation_probability?.[currentIdx] ?? null,
-    visibility: hourly.visibility?.[currentIdx] ?? 20000,
     isDay: cur.is_day,
     sunriseIso: daily.sunrise[0],
     sunsetIso: daily.sunset[0],
     high: daily.temperature_2m_max[0],
     low: daily.temperature_2m_min[0],
-    seedKey: `${appState.location.name}-${cur.time.slice(0, 13)}`,
+    seedKey: `${appState.location.name}-${cur.time.slice(0, 10)}`,
   };
 }
 
@@ -423,7 +430,7 @@ function highlightActiveForecastCard() {
 async function loadLocation(loc) {
   appState.location = loc;
   appState.selection = { mode: 'live', index: -1 };
-  els.locationMeta.textContent = 'Fetching Open-Meteo conditions…';
+  els.locationMeta.textContent = 'Fetching Met Office UKV conditions…';
 
   try {
     const data = await fetchForecast(loc.latitude, loc.longitude);
@@ -499,8 +506,9 @@ function setupEvents() {
   });
 
   els.unitBtn.addEventListener('click', () => {
-    appState.unit = appState.unit === 'C' ? 'F' : 'C';
-    els.unitBtn.textContent = `°${appState.unit}`;
+    const order = ['uk', 'metric', 'imperial'];
+    appState.unit = order[(order.indexOf(appState.unit) + 1) % order.length];
+    els.unitBtn.textContent = { uk: '°C · mph', metric: '°C · km/h', imperial: '°F · mph' }[appState.unit];
     renderForecastStrips();
     applySnapshotToUIAndSky();
   });
@@ -549,6 +557,25 @@ function setupEvents() {
   els.radarTiltBtn.addEventListener('click', () => {
     const tilted = els.radarStage.classList.toggle('tilted');
     els.radarTiltBtn.classList.toggle('active', tilted);
+  });
+
+  // Light / dark map and EUMETSAT overlay behave as in the app: satellite always switches to the dark map
+  const setRadarLook = (dark, sat) => {
+    els.radarStage.classList.toggle('dark', dark);
+    els.radarStage.classList.toggle('satellite', sat);
+    els.radarThemeBtn.setAttribute('aria-pressed', String(dark));
+    els.radarSatBtn.setAttribute('aria-pressed', String(sat));
+  };
+  els.radarThemeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const c = els.radarStage.classList;
+    setRadarLook(!c.contains('dark'), c.contains('satellite'));
+  });
+  els.radarSatBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const c = els.radarStage.classList;
+    const sat = !c.contains('satellite');
+    setRadarLook(sat || c.contains('dark'), sat);
   });
 
   els.radarPlayBtn.addEventListener('click', () => {
@@ -699,22 +726,14 @@ async function boot() {
     mapCanvas: els.radarMap,
     glCanvas: els.radarGl,
     overlayCanvas: els.radarOverlay,
+    satImage: els.radarSat,
     onMetaUpdate: ({ summary, bars, isCustomPin }) => {
       els.radarEtaText.textContent = summary;
       els.radarResetPinBtn.hidden = !isCustomPin;
       els.radarSparkbar.innerHTML = bars
         .map((v) => {
           const pct = Math.max(8, Math.round(v * 100));
-          const col =
-            v < 0.12
-              ? 'rgba(255,255,255,0.14)'
-              : v < 0.35
-              ? '#3dc7fa'
-              : v < 0.6
-              ? '#6366f1'
-              : v < 0.8
-              ? '#c084fc'
-              : '#f97316';
+          const col = radarColorCss(v) || 'rgba(255,255,255,0.14)';
           return `<div class="spark-col" style="height:${pct}%;background:${col}"></div>`;
         })
         .join('');

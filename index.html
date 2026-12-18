@@ -104,6 +104,7 @@ nav .links a:hover{color:var(--ink)}
   background:rgba(10,18,30,.54);border:1px solid rgba(255,255,255,.15);
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
 }
+.stage-strip[hidden]{display:none}
 .stage-hr{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:48px;font-size:11px;color:var(--soft);font-variant-numeric:tabular-nums}
 .stage-hr b{color:#fff;font-size:13px}
 .stage-hr.on{background:rgba(124,196,255,.22);border:1px solid rgba(124,196,255,.45);border-radius:10px;padding:4px 6px}
@@ -205,29 +206,22 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
               <span class="stage-live">LIVE · UKV 2KM</span>
             </div>
             <div class="stage-temp-row">
-              <span id="hero-temp" class="stage-temp">9°</span>
+              <span id="hero-temp" class="stage-temp">--°</span>
               <div class="stage-cond">
-                <span id="hero-cond">⛅ Partly Cloudy</span>
-                <small id="hero-hl">Feels 7° · H 11° L 5°</small>
+                <span id="hero-cond">Loading…</span>
+                <small id="hero-hl">&nbsp;</small>
               </div>
             </div>
             <div class="stage-metrics">
-              <span>Wind <b id="hero-wind">14 km/h</b></span>
-              <span>Cloud <b id="hero-cloud">68%</b></span>
-              <span>Precip <b id="hero-precip">0.2 mm</b></span>
+              <span>Wind <b id="hero-wind">--</b></span>
+              <span>Cloud <b id="hero-cloud">--</b></span>
+              <span>Precip <b id="hero-precip">--</b></span>
             </div>
           </div>
         </div>
 
         <div class="stage-bottom">
-          <div id="hero-strip" class="stage-strip" aria-label="Live hourly preview">
-            <div class="stage-hr on"><span>Now</span><span>⛅</span><b>9°</b></div>
-            <div class="stage-hr"><span>+1h</span><span>🌦️</span><b>10°</b></div>
-            <div class="stage-hr"><span>+2h</span><span>🌤️</span><b>11°</b></div>
-            <div class="stage-hr"><span>+3h</span><span>☀️</span><b>11°</b></div>
-            <div class="stage-hr"><span>+4h</span><span>⛅</span><b>10°</b></div>
-            <div class="stage-hr"><span>+5h</span><span>🌙</span><b>8°</b></div>
-          </div>
+          <div id="hero-strip" class="stage-strip" aria-label="Live hourly preview" hidden></div>
           <a class="launch-pill" href="live/">Open Interactive Sky →</a>
         </div>
       </div>
@@ -386,31 +380,38 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
       if (c === 2) return ['⛅', 'Partly Cloudy'];
       if (c === 3) return ['☁️', 'Overcast'];
       if (c === 45 || c === 48) return ['🌫️', 'Fog'];
-      if (c >= 51 && c <= 67) return ['🌦️', 'Rain'];
-      if (c >= 71 && c <= 86) return ['❄️', 'Showers'];
-      if (c >= 95) return ['⛈️', 'Storm'];
-      return ['☁️', 'Cloudy'];
+      const rain = { 51: 'Light Drizzle', 53: 'Light Drizzle', 55: 'Dense Drizzle', 56: 'Dense Drizzle', 57: 'Dense Drizzle', 61: 'Slight Rain', 63: 'Moderate Rain', 65: 'Heavy Rain', 66: 'Moderate Rain', 67: 'Heavy Rain', 80: 'Rain Showers', 81: 'Heavy Showers' };
+      if (rain[c]) return [c < 55 || c === 61 || c === 80 ? '🌦️' : '🌧️', rain[c]];
+      if ([71, 73, 75, 77, 85, 86].includes(c)) return ['❄️', 'Snow'];
+      if (c === 82) return ['⛈️', 'Violent Showers'];
+      if (c === 95) return ['⛈️', 'Thunderstorm'];
+      if (c > 95) return ['⛈️', 'Severe Storm'];
+      return ['☁️', 'Variable Sky'];
     };
     const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=51.5074&longitude=-0.1278&current=temperature_2m,apparent_temperature,weather_code,cloud_cover,wind_speed_10m,precipitation,is_day&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&models=ukmo_seamless&timezone=auto&forecast_days=2');
+    if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     const cur = j.current;
     const [ic, lbl] = wmo(cur.weather_code, cur.is_day);
     document.getElementById('hero-temp').textContent = Math.round(cur.temperature_2m) + '°';
     document.getElementById('hero-cond').textContent = ic + ' ' + lbl;
     document.getElementById('hero-hl').textContent = `Feels ${Math.round(cur.apparent_temperature)}° · H ${Math.round(j.daily.temperature_2m_max[0])}° L ${Math.round(j.daily.temperature_2m_min[0])}°`;
-    document.getElementById('hero-wind').textContent = Math.round(cur.wind_speed_10m) + ' km/h';
+    document.getElementById('hero-wind').textContent = Math.round(cur.wind_speed_10m * 0.621371) + ' mph';
     document.getElementById('hero-cloud').textContent = Math.round(cur.cloud_cover) + '%';
     document.getElementById('hero-precip').textContent = Number(cur.precipitation || 0).toFixed(1) + ' mm';
     const pref = cur.time.slice(0, 13);
     const start = Math.max(0, j.hourly.time.findIndex(t => t.startsWith(pref)));
     const strip = document.getElementById('hero-strip');
+    strip.hidden = false;
     strip.innerHTML = Array.from({ length: 6 }, (_, k) => {
       const i = start + k;
       const [hi] = wmo(j.hourly.weather_code[i], j.hourly.is_day[i]);
       const t = k === 0 ? 'Now' : j.hourly.time[i].slice(11, 16);
       return `<div class="stage-hr${k === 0 ? ' on' : ''}"><span>${t}</span><span>${hi}</span><b>${Math.round(j.hourly.temperature_2m[i])}°</b></div>`;
     }).join('');
-  } catch {}
+  } catch {
+    document.getElementById('hero-cond').textContent = 'Live data unavailable';
+  }
 })();
 </script>
 </body>
