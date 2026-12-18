@@ -905,19 +905,26 @@ body.is-heavy-rain .hud-panel {
 }
 
 .radar-legend-bar {
-  width: 117px;
+  width: 135px;
   height: 7px;
   border-radius: 999px;
   background: linear-gradient(90deg, #6bb8f5 0.00% 11.11%, #3347c7 11.11% 22.22%, #24943d 22.22% 33.33%, #a3e029 33.33% 44.44%, #fadb1f 44.44% 55.56%, #f5851a 55.56% 66.67%, #db241f 66.67% 77.78%, #94147a 77.78% 88.89%, #f552c7 88.89% 100.00%);
 }
 
+/* One slot per colour, so each number sits under the colour that starts at that rate */
 .radar-legend-ticks {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(9, 15px);
+  justify-items: center;
+  white-space: nowrap;
   margin-top: 2px;
   font-size: 9px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.radar-legend-ticks span:first-child {
+  margin-left: -5px; /* keeps 0.1 clear of 0.5 */
 }
 
 /* Muted basemap, light by default as in the app */
