@@ -1107,3 +1107,232 @@ body.is-heavy-rain .hud-panel {
     display: none;
   }
 }
+
+/* The page runs edge to edge, so keep the interface clear of notches and the home indicator */
+.hud {
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+@media (min-width: 821px) and (min-height: 501px) {
+  .hud {
+    padding: 18px 22px 20px;
+  }
+}
+
+/* Phones in landscape: about 280-400px tall once the browser bars are shown */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud {
+    padding-top: 8px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 8px;
+    overflow-y: auto; /* only needed on the very shortest screens */
+    scrollbar-width: none;
+  }
+
+  .top-bar {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .search-wrap {
+    flex: 1;
+    min-width: 0;
+    padding: 2px 4px 2px 12px;
+    z-index: 40;
+  }
+
+  .search-results {
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+  }
+
+  .top-controls {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .pill-btn {
+    height: 36px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+
+  .middle-row {
+    flex: 0 0 auto;
+    margin-top: 0;
+    margin-bottom: auto;
+  }
+
+  /* Current conditions become one wide row */
+  .hero-card {
+    width: 100%;
+    padding: 10px 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr);
+    align-items: center;
+    gap: 18px;
+  }
+
+  .hero-header {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .hero-header > div {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .location-name {
+    font-size: 18px;
+  }
+
+  .location-meta {
+    margin-top: 1px;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mode-badge {
+    padding: 2px 8px;
+    font-size: 10px;
+  }
+
+  .temp-big {
+    font-size: 42px;
+  }
+
+  .condition-main {
+    font-size: 14px;
+  }
+
+  .condition-sub {
+    font-size: 11px;
+  }
+
+  .sky-reason {
+    display: none;
+  }
+
+  .metrics-grid {
+    gap: 6px;
+  }
+
+  .metric-cell {
+    padding: 6px 8px;
+    min-width: 0;
+  }
+
+  .metric-label {
+    font-size: 9.5px;
+  }
+
+  .metric-value {
+    margin-top: 2px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .metric-sub {
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .forecast-dock {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    gap: 7px;
+  }
+
+  .dock-header {
+    flex-wrap: nowrap;
+  }
+
+  .dock-tab {
+    padding: 5px 11px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .attribution {
+    gap: 0 8px;
+    font-size: 9.5px;
+    justify-content: flex-end;
+  }
+
+  .forecast-strip {
+    gap: 6px;
+    padding-bottom: 0;
+    scrollbar-width: none;
+  }
+
+  .forecast-card {
+    min-width: 66px;
+    padding: 6px 8px;
+    gap: 2px;
+  }
+
+  .daily-card {
+    min-width: 124px;
+  }
+
+  .fc-icon {
+    font-size: 17px;
+  }
+
+  .fc-temp {
+    font-size: 14px;
+  }
+
+  /* Radar fills the space under the top bar: map on the left, controls on the right */
+  .radar-panel {
+    position: fixed;
+    top: 52px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    width: auto;
+    z-index: 35;
+    padding: 10px;
+    background: rgba(10, 15, 25, 0.92);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 34%);
+    grid-template-rows: auto auto 1fr auto;
+    gap: 8px 12px;
+  }
+
+  .radar-panel > * {
+    grid-column: 2;
+  }
+
+  .radar-panel > .radar-stage {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+
+  .radar-header {
+    flex-wrap: wrap;
+  }
+
+  .radar-title-wrap {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .radar-spark-wrap {
+    align-self: end;
+  }
+
+  .radar-mini-btn {
+    padding: 7px 10px;
+  }
+}
