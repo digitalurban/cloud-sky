@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CloudSky radar trial: Met Office and RainViewer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1220;color:#eef4fc;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:24px;margin:0 0 4px;letter-spacing:-.02em}
+p{margin:0;color:#b5c3d8}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:16px 0 12px}
+select,button{font:inherit;color:#fff;background:#1c2638;border:1px solid #3a4a66;border-radius:8px;padding:7px 12px}
+.maps{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+figure{margin:0}
+figcaption{display:flex;justify-content:space-between;gap:10px;margin-bottom:6px;font-weight:600}
+figcaption span{font-weight:400;color:#b5c3d8;font-variant-numeric:tabular-nums}
+.map{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#f2efe9;cursor:crosshair}
+.map canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.map canvas.base{filter:saturate(.3) brightness(1.08) contrast(.86);image-rendering:auto}
+.cross{position:absolute;width:13px;height:13px;margin:-7px 0 0 -7px;border:2px solid #111;border-radius:50%;box-shadow:0 0 0 2px #fff;pointer-events:none}
+.cross[hidden]{display:none}
+.key{display:grid;grid-template-columns:repeat(9,26px);font-size:11px;text-align:center;line-height:1.5}
+.key i{height:9px;display:block}
+table{border-collapse:collapse;margin-top:18px;width:100%;max-width:760px}
+td,th{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid #26324a;font-variant-numeric:tabular-nums}
+pre{white-space:pre-wrap;background:#141c2c;border-radius:8px;padding:12px;font-size:12px;overflow:auto}
+small{color:#9fb0c8}
+a{color:#9bd0ff}
+@media(max-width:560px){.maps{gap:8px}figcaption{flex-direction:column;gap:0;font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Radar trial: Met Office and RainViewer</h1>
+  <p id="status">Loading both radars…</p>
+  <div class="bar">
+    <label>Area <select id="area"></select></label>
+    <div class="key" id="key" aria-label="Rain rate, mm per hour"></div><small>mm/h</small>
+    <span id="readout">Point at or tap a map to compare rain rates.</span>
+  </div>
+  <div class="maps">
+    <figure><figcaption>Met Office <span id="t-mo"></span></figcaption>
+      <div class="map"><canvas class="base"></canvas><canvas id="c-mo"></canvas><div class="cross" hidden></div></div></figure>
+    <figure><figcaption>RainViewer (used now) <span id="t-rv"></span></figcaption>
+      <div class="map"><canvas class="base"></canvas><canvas id="c-rv"></canvas><div class="cross" hidden></div></div></figure>
+  </div>
+  <table id="stats"></table>
+  <pre id="diag" hidden></pre>
+  <p style="margin-top:18px"><small>Radar: British Crown copyright, the Met Office, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>; recoloured and reprojected. <a href="https://www.rainviewer.com/">RainViewer</a>. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</small></p>
+</main>
+<script type="module">
+import { listFrames, loadFrame, parseFrame, describe } from './metoffice-radar.mjs';
+import { radarColorCss, rainRateToIntensity, universalBlueToDbz, dbzToRainRate } from './radar.mjs';
+
+const $ = (id) => document.getElementById(id);
+const Z = 6, X0 = 30, Y0 = 18, NX = 3, NY = 4, T = 512; // web map tiles covering the British Isles
+const W = NX * T, H = NY * T;
+const lonAt = (px) => ((X0 + px / T) / 2 ** Z) * 360 - 180;
+const latAt = (py) => Math.atan(Math.sinh(Math.PI * (1 - (2 * (Y0 + py / T)) / 2 ** Z))) * 180 / Math.PI;
+const pxOf = (lon) => (((lon + 180) / 360) * 2 ** Z - X0) * T;
+const pyOf = (lat) => { const r = lat * Math.PI / 180; return (((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** Z - Y0) * T; };
+
+const AREAS = { 'Whole UK': null, 'East Anglia': [0.6, 52.5, 300], 'London and South East': [0, 51.4, 300], 'South West': [-3.9, 50.8, 330], 'Wales': [-3.8, 52.3, 330], 'Northern England': [-2.2, 54, 360], 'Scotland': [-4.2, 57, 620], 'Northern Ireland': [-6.7, 54.6, 280] };
+$('area').innerHTML = Object.keys(AREAS).map((a) => `<option>${a}</option>`).join('');
+$('key').innerHTML = [0.1, 0.5, 1, 2, 4, 8, 16, 32, 64].map((r) => `<span><i style="background:${radarColorCss(rainRateToIntensity(r * 1.01))}"></i>${r === 64 ? '>64' : r}</span>`).join('');
+
+const image = (url) => new Promise((ok) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url; });
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+async function mosaic(size, url) {
+  const c = canvas(NX * size, NY * size), x = c.getContext('2d', { willReadFrequently: true });
+  let missing = 0;
+  await Promise.all(Array.from({ length: NX * NY }, async (_, i) => {
+    const dx = i % NX, dy = Math.floor(i / NX), img = await image(url(X0 + dx, Y0 + dy));
+    if (img) x.drawImage(img, dx * size, dy * size, size, size); else missing++;
+  }));
+  return { c, x, missing };
+}
+/** Paint a Float32 rate grid in the CloudSky colours, at the radar screen's opacity. */
+function paint(rate) {
+  const c = canvas(W, H), x = c.getContext('2d'), im = x.createImageData(W, H), px = new Uint32Array(im.data.buffer);
+  const lut = new Uint32Array(1001);
+  for (let i = 0; i <= 1000; i++) {
+    const css = radarColorCss(i / 1000);
+    if (css) { const [r, g, b] = css.match(/\d+/g).map(Number); lut[i] = ((Math.round((0.84 + i / 1000 * 0.14) * 255) << 24) | (b << 16) | (g << 8) | r) >>> 0; }
+  }
+  for (let i = 0; i < px.length; i++) if (rate[i] >= 0.1) px[i] = lut[Math.floor(rainRateToIntensity(rate[i]) * 1000 + 1e-6)];
+  x.putImageData(im, 0, 0);
+  return c;
+}
+
+const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+let view = { x: 0, y: 0, w: W, h: H }, layers = {}, rates = {};
+
+function draw() {
+  const a = AREAS[$('area').value];
+  if (a) {
+    const w = a[2] * 1000 / (40075016.7 * Math.cos(a[1] * Math.PI / 180) / 2 ** Z / T), h = w * 4 / 3;
+    view = { x: pxOf(a[0]) - w / 2, y: pyOf(a[1]) - h / 2, w, h };
+  } else view = { x: 0, y: 0, w: W, h: H };
+  for (const [id, key] of [['c-mo', 'mo'], ['c-rv', 'rv']]) {
+    const top = $(id), base = top.previousElementSibling;
+    for (const [c, src, s] of [[base, layers.base, layers.base && layers.base.width / W], [top, layers[key], 1]]) {
+      const r = c.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+      c.width = r.width * d; c.height = r.height * d;
+      const x = c.getContext('2d'); x.imageSmoothingEnabled = c === base || view.w / c.width > 1;
+      if (src) x.drawImage(src, view.x * s, view.y * s, view.w * s, view.h * s, 0, 0, c.width, c.height);
+    }
+  }
+  document.querySelectorAll('.cross').forEach((e) => { e.hidden = true; });
+}
+$('area').addEventListener('change', draw);
+addEventListener('resize', draw);
+
+const show = (v) => (v === undefined || Number.isNaN(v) ? 'no data' : v < 0.1 ? 'dry' : `${v.toFixed(1)} mm/h`);
+document.querySelectorAll('.map').forEach((m) => m.addEventListener('pointermove', readout) || m.addEventListener('pointerdown', readout));
+function readout(e) {
+  const r = e.currentTarget.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+  const px = Math.floor(view.x + u * view.w), py = Math.floor(view.y + v * view.h);
+  if (px < 0 || py < 0 || px >= W || py >= H) return;
+  document.querySelectorAll('.cross').forEach((c) => { c.hidden = false; c.style.left = `${u * 100}%`; c.style.top = `${v * 100}%`; });
+  $('readout').textContent = `${latAt(py).toFixed(2)}, ${lonAt(px).toFixed(2)}: Met Office ${show(rates.mo?.[py * W + px])}, RainViewer ${show(rates.rv?.[py * W + px])}`;
+}
+
+async function metOffice(frame) {
+  const t0 = performance.now(), buf = await loadFrame(frame.key), t1 = performance.now();
+  let grid;
+  try { grid = parseFrame(buf); } catch (err) {
+    $('diag').hidden = false;
+    let tree; try { tree = describe(buf); } catch (e2) { tree = `Could not list the file: ${e2}`; }
+    $('diag').textContent = `${err.stack || err}\n\n${tree}`;
+    throw err;
+  }
+  const out = new Float32Array(W * H), lons = Float64Array.from({ length: W }, (_, i) => lonAt(i + 0.5));
+  for (let y = 0, i = 0; y < H; y++) { const lat = latAt(y + 0.5); for (let x = 0; x < W; x++, i++) out[i] = grid.rateAt(lons[x], lat); }
+  return { out, grid, bytes: buf.byteLength, download: t1 - t0, convert: performance.now() - t1 };
+}
+async function rainViewer(host, frame) {
+  const t0 = performance.now(), { x, missing } = await mosaic(T, (tx, ty) => `${host}${frame.path}/${T}/${Z}/${tx}/${ty}/2/0_1.png`), d = x.getImageData(0, 0, W, H).data;
+  const out = new Float32Array(W * H), cache = new Map();
+  for (let i = 0; i < out.length; i++) {
+    const a = d[i * 4 + 3]; if (a < 14) continue;
+    const k = d[i * 4] * 16777216 + d[i * 4 + 1] * 65536 + d[i * 4 + 2] * 256 + a;
+    let v = cache.get(k); if (v === undefined) { v = dbzToRainRate(universalBlueToDbz(d[i * 4], d[i * 4 + 1], d[i * 4 + 2], a)); cache.set(k, v); }
+    out[i] = v;
+  }
+  return { out, missing, time: performance.now() - t0 };
+}
+
+function compare(mo, rv) {
+  // Every 4th pixel, only where the Met Office has coverage
+  let n = 0, both = 0, onlyMo = 0, onlyRv = 0, near = 0, sumMo = 0, sumRv = 0; const ratio = [];
+  for (let y = 2; y < H; y += 4) for (let x = 2; x < W; x += 4) {
+    const a = mo[y * W + x], b = rv[y * W + x]; if (Number.isNaN(a)) continue;
+    n++; const wa = a >= 0.1, wb = b >= 0.1;
+    if (wa && wb) { both++; sumMo += a; sumRv += b; const q = b / a; ratio.push(q); if (q >= 0.5 && q <= 2) near++; } else if (wa) onlyMo++; else if (wb) onlyRv++;
+  }
+  ratio.sort((p, q) => p - q);
+  const wet = both + onlyMo + onlyRv, pc = (v, of) => (of ? `${Math.round(100 * v / of)}%` : 'n/a');
+  return [
+    ['Area with rain, Met Office / RainViewer', `${pc(both + onlyMo, n)} / ${pc(both + onlyRv, n)}`],
+    ['Wet on either map: both agree it is raining', pc(both, wet)],
+    ['Only the Met Office shows rain', pc(onlyMo, wet)],
+    ['Only RainViewer shows rain', pc(onlyRv, wet)],
+    ['Average rate where both are wet, Met Office / RainViewer', both ? `${(sumMo / both).toFixed(1)} / ${(sumRv / both).toFixed(1)} mm/h` : 'n/a'],
+    ['RainViewer rate compared with the Met Office (middle value)', both ? `${ratio[ratio.length >> 1].toFixed(2)} times` : 'n/a'],
+    ['Where both are wet, rates within a factor of two', pc(near, both)],
+  ];
+}
+
+(async () => {
+  try {
+    mosaic(256, (x, y) => `https://tile.openstreetmap.org/${Z}/${x}/${y}.png`).then(({ c }) => { layers.base = c; draw(); });
+    const [files, meta] = await Promise.all([listFrames(), fetch('https://api.rainviewer.com/public/weather-maps.json').then((r) => r.json())]);
+    if (!files.length) throw new Error('No Met Office files found');
+    const past = meta.radar.past;
+    // Newest pair for exactly the same minute (normally on the hour or half hour), else the closest pair
+    let pair = null;
+    for (const f of files.slice(0, 8)) for (const r of past) { const gap = Math.abs(f.time / 1000 - r.time); if (!pair || gap < pair.gap) pair = { f, r, gap }; }
+    const [mo, rv] = await Promise.all([metOffice(pair.f), rainViewer(meta.host, pair.r)]);
+    rates = { mo: mo.out, rv: rv.out };
+    layers.mo = paint(mo.out); layers.rv = paint(rv.out);
+    $('t-mo').textContent = clock(pair.f.time); $('t-rv').textContent = clock(new Date(pair.r.time * 1000));
+    $('status').textContent = pair.gap ? `The closest pair of frames is ${Math.round(pair.gap / 60)} minutes apart, so some rain will have moved.` : 'Both maps show the same minute, in the same colours.';
+    const age = (d) => `${Math.round((Date.now() - d) / 60000)} min`;
+    const rows = [...compare(mo.out, rv.out),
+      ['Age of the newest frame now, Met Office / RainViewer', `${age(files[0].time)} / ${age(past.at(-1).time * 1000)}`],
+      ['Met Office file', `${(mo.bytes / 1024).toFixed(0)} KB, ${mo.grid.nx} x ${mo.grid.ny} cells, ${(mo.download / 1000).toFixed(1)} s to download, ${(mo.convert / 1000).toFixed(1)} s to convert`]];
+    if (rv.missing) rows.push(['RainViewer tiles that failed to load', String(rv.missing)]);
+    $('stats').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+    draw();
+  } catch (err) { $('status').textContent = `The comparison could not load: ${err.message || err}`; }
+})();
+</script>
+</body>
+</html>

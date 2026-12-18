@@ -151,7 +151,7 @@ export function rainRateToIntensity(mmh) {
 }
 
 /** Radar reflectivity to rain rate by Marshall-Palmer: Z = 200 R^1.6 */
-function dbzToRainRate(dbz) {
+export function dbzToRainRate(dbz) {
   return Math.pow(Math.pow(10, dbz / 10) / 200, 1 / 1.6);
 }
 
