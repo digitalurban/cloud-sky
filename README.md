@@ -1,6 +1,6 @@
 # CloudSky
 
-**Real-time 3D volumetric weather for iPhone, iPad, and Web.**
+**Real-time 3D volumetric weather for iPhone and Web.**
 
 CloudSky pairs a native **Metal** / **WebGL 2** procedural volumetric cloud renderer (ported and extended from [Cloud Lab](https://github.com/lovisdotio/cloud-lab)) with **Met Office UKV 2km** forecasts, **EUMETSAT Meteosat IR** satellite imagery, **60fps optical-flow rainfall radar**, real solar/lunar astronomy, **ERA5 climate normals**, and **UKV vs. ECMWF model confidence**.
 
