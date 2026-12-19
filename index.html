@@ -167,6 +167,7 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
     </a>
     <div class="links">
       <a href="#features">Features</a>
+      <a href="#station">Your Station</a>
       <a href="#widgets">Widgets &amp; Island</a>
       <a href="#radar">Radar &amp; Screens</a>
       <a href="#credits">Data &amp; Licences</a>
@@ -277,57 +278,90 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
     <div class="kick">Demo Reel</div>
     <h2>See <em>CloudSky</em> in motion.</h2>
     <p class="sub">
-      A quick tour of the live Metal 3D clouds, rain curtains, 60fps fluid radar, Home Screen widgets, and Dynamic Island Live Activity.
+      One minute of live 3D clouds, thunderheads, Met Office rain radar, widgets and your own weather station. Turn the sound on for the soundtrack, “We Make Our Way” by digitalurban.
     </p>
     <div class="stage" style="aspect-ratio:16/9;margin-top:32px">
-      <video controls autoplay muted loop playsinline poster="media/hero-cloudscape.jpg" style="width:100%;height:100%;display:block;object-fit:cover">
-        <source src="media/cloudsky-demo.mp4" type="video/mp4">
+      <video controls autoplay muted loop playsinline poster="media/cloudsky-showcase-poster.jpg" style="width:100%;height:100%;display:block;object-fit:cover">
+        <source src="media/cloudsky-showcase.mp4" type="video/mp4">
       </video>
     </div>
     <div class="cta" style="margin-top:22px">
-      <a class="btn ghost" href="media/cloudsky-demo.mp4" download>Download 16:9 Demo (MP4)</a>
-      <a class="btn ghost" href="media/cloudsky-shorts.mp4" download>Download 9:16 YouTube Shorts (MP4)</a>
+      <a class="btn ghost" href="media/cloudsky-showcase.mp4" download>Download the Film (MP4)</a>
     </div>
   </div>
 </section>
 
-<section id="widgets">
+<section id="station">
+  <div class="wrap">
+    <div class="kick">Your Weather Data</div>
+    <h2>Your own <em>weather station</em>, in the sky it measures.</h2>
+    <p class="sub">
+      Have a personal weather station on Weather Underground? Add its station ID and your free API key in Settings, and CloudSky shows its live readings beside the Met Office forecast, with a PWS badge so you always know whose data you are looking at.
+    </p>
+    <div class="stage" style="aspect-ratio:1440/920;margin-top:34px">
+      <img src="media/ios-weather-station.jpg" alt="Two iPhone screens: the CloudSky main card with a PWS badge, and the Your Weather Data card with tiles for temperature, wind, pressure, rain, humidity and sunlight above a chart of the day's wind">
+    </div>
+    <p class="sub" style="font-size:14px;margin-top:12px">Illustration with sample readings.</p>
+    <div class="grid">
+      <div class="f">
+        <div class="e">📡</div>
+        <h3>Live Readings</h3>
+        <p>Temperature, wind, pressure, rain, humidity, sunlight and UV, updated about once a minute while the app is open. Tap a tile to chart the day so far.</p>
+      </div>
+      <div class="f">
+        <div class="e">💨</div>
+        <h3>Peaks &amp; Trends</h3>
+        <p>Today's strongest gust and when it came, the day's high and low, the three-hour pressure trend, and how your thermometer compares with the Met Office.</p>
+      </div>
+      <div class="f">
+        <div class="e">📍</div>
+        <h3>Always, or Only There</h3>
+        <p>Show your station wherever you look, or only when the place on screen is within 5 km of it. Your key stays in your iPhone's Keychain and goes only to Weather Underground.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="widgets" class="band">
   <div class="wrap">
     <div class="kick">Always At A Glance</div>
     <h2>Home Screen <em>Widgets</em> &amp; <em>Dynamic Island</em>.</h2>
     <p class="sub">
-      Glance at live Met Office UKV conditions from Small and Medium Home Screen widgets (auto-refreshing every 15 minutes), or start Live Sky to keep conditions on your iPhone Dynamic Island and Lock Screen, with a countdown when rain is due. Live Sky updates every 5 minutes while CloudSky is open.
+      Temperature, wind, pressure, humidity and rain chance on your Home Screen, a Met Office radar widget, and a Wind &amp; Pressure widget for the Home and Lock Screens. Or start Live Sky to keep conditions in the Dynamic Island and on your Lock Screen, with a countdown when rain is due. Live Sky updates every 5 minutes while CloudSky is open, and widgets refresh about every 15 minutes.
     </p>
     <div class="stage" style="aspect-ratio:1440/920;margin-top:34px">
-      <img src="media/ios-widgets-island.png" alt="CloudSky iPhone Home Screen widgets alongside the expanded Dynamic Island and Lock Screen Live Sky activity">
+      <img src="media/ios-widgets.jpg" alt="CloudSky weather and radar widgets on an iPhone Home Screen, and Live Sky on the Lock Screen with wind, pressure, humidity, rain, cloud and a rain countdown">
     </div>
   </div>
 </section>
 
-<section id="radar" class="band">
+<section id="radar">
   <div class="wrap">
     <div class="kick">Precision Nowcasting</div>
-    <h2>Crisp <em>Met Office-style</em> radar &amp; live satellite.</h2>
+    <h2><em>Met Office</em> radar &amp; live satellite.</h2>
     <p class="sub">
-      Full-screen native Apple Maps muted vector basemaps (Light &amp; Dark), 60fps rainfall radar with on-device +90 minute optical-flow nowcasting, and live EUMETSAT Meteosat 10.5 µm IR cloud overlays.
+      The whole UK at 1 km on muted light or dark Apple Maps, with rain predicted 90 minutes ahead on your device, and live EUMETSAT Meteosat infrared cloud on top.
     </p>
 
+    <div class="stage" style="aspect-ratio:1440/920;margin-top:34px">
+      <img src="media/ios-radar.jpg" alt="CloudSky radar on two iPhones: Met Office rain over Wales and the west of England, and the same rain with EUMETSAT satellite cloud">
+    </div>
     <div class="shots" id="gallery">
       <figure>
-        <img src="media/iphone-rain.png" alt="CloudSky iPhone Metal app showing moonlit stratocumulus clouds and rain">
-        <figcaption>iPhone Metal · Live Moonlit Rain &amp; Glass Splashes</figcaption>
+        <img src="media/iphone-night.jpg" alt="CloudSky on iPhone showing a moonlit cumulus cloud over London">
+        <figcaption>iPhone · Towering Cumulus by Moonlight</figcaption>
       </figure>
       <figure>
-        <img src="media/iphone-cumulus.png" alt="CloudSky iPhone Metal app showing golden-hour cumulus cloud">
-        <figcaption>iPhone Metal · Golden-Hour Volumetric Cumulus</figcaption>
+        <img src="media/iphone-golden.jpg" alt="CloudSky on iPhone showing a cumulus cloud in warm light over Cardiff">
+        <figcaption>iPhone · Play Today, in Warm Light</figcaption>
+      </figure>
+      <figure>
+        <img src="media/iphone-cirrus.jpg" alt="CloudSky on iPhone showing high cirrus over San Francisco">
+        <figcaption>iPhone · High Cirrus over San Francisco</figcaption>
       </figure>
       <figure>
         <img src="media/web-night-rain.png" alt="CloudSky WebGL 2 ground view looking up into rainy clouds">
-        <figcaption>WebGL 2 · Ground-Level Canopy &amp; Rain Curtains</figcaption>
-      </figure>
-      <figure>
-        <img src="media/ios-radar-showcase.png" alt="CloudSky iPhone Crisp Light Vector Radar and Dark Mode EUMETSAT IR Satellite">
-        <figcaption>iPhone Radar · Crisp Light Vector &amp; EUMETSAT IR Satellite</figcaption>
+        <figcaption>Web · Ground-Level Canopy &amp; Rain Curtains</figcaption>
       </figure>
     </div>
   </div>
@@ -350,6 +384,10 @@ footer .foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
       <details>
         <summary>EUMETSAT Meteosat IR Satellite</summary>
         <p>Live infrared cloud satellite overlay sourced from EUMETSAT EUMETView WMS (MTG 10.5 µm HRFI). Contains modified EUMETSAT Meteosat data 2026.</p>
+      </details>
+      <details>
+        <summary>Weather Underground</summary>
+        <p>On iOS, readings from your own personal weather station come from Weather Underground, part of The Weather Company, with your own API key.</p>
       </details>
       <details>
         <summary>Rainfall Radar &amp; Maps</summary>
