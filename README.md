@@ -9,7 +9,7 @@ CloudSky pairs a native **Metal** / **WebGL 2** procedural volumetric cloud rend
 - **True Astronomy**: Real solar altitude/azimuth and physically shaded 3D lunar phases with earthshine.
 - **Rainfall Radar**: Met Office 1 km rain rates for the UK on iOS and the Web (RainViewer elsewhere, Web only), Light/Dark muted basemaps, 60fps optical-flow `+90m` nowcasting, and live EUMETSAT Meteosat 10.5 µm IR cloud overlay.
 - **Your Weather Data (iOS)**: Live readings from your own personal weather station through Weather Underground, with a PWS badge, today's highs, lows and strongest gust, the 3-hour pressure trend and charts. Show it always, or only when you are at the station.
-- **Widgets & Live Sky (iOS)**: Weather, radar and Wind & Pressure widgets, plus a Lock Screen and Dynamic Island activity with a rain countdown.
+- **Widgets (iOS)**: Weather, radar and Wind & Pressure widgets for the Home Screen, and three wide Lock Screen widgets that pair up to fill the row.
 - **iOS Native Features**: CoreMotion Gyro "Look Up" mode, procedural AVAudioEngine rain/wind ambience + CoreHaptics raindrop taps, 24-hour "Play Today" sky time-lapse, and shareable sky postcards.
 - **Climate & Sky Honesty**: 10-year ERA5 temperature anomaly & month-to-date rainfall vs. average, plus Met Office UKV vs. ECMWF IFS forecast spread.
 
